@@ -1083,7 +1083,6 @@ public:
   }
 
   void begin(NetworkConfig& cfg, DisplayEngine& display, const String& why = "manual", unsigned long timeout = Config::CONFIG_PORTAL_TIMEOUT_MS) {
-    beginServer(cfg);
     if (active) {
       reason = why;
       timeoutMs = timeout;
@@ -1091,6 +1090,7 @@ public:
       return;
     }
     WiFi.mode(WIFI_AP_STA);
+    beginServer(cfg);
     WiFi.softAP(Config::CONFIG_AP_SSID, Config::CONFIG_AP_PASS);
     active = true;
     reason = why;
@@ -1577,6 +1577,7 @@ bool connectMqtt() {
   mqttClient.subscribe("bkb/desk1/desired/system");
   mqttClient.subscribe("bkb/desk1/desired/face");
   mqttClient.subscribe("bkb/desk1/desired/display");
+  configPortal.beginServer(networkConfig);
   publishLegacyOnline("online");
   publishPetState(true);
   publishTelemetry();
@@ -1608,7 +1609,7 @@ void ensureWiFi() {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  Serial.println("Mac-esp32 v6.4 control center boot");
+  Serial.printf("Mac-esp32 control center boot %s\n", Config::FW_VERSION);
   networkConfig.begin();
   Serial.printf("OLED CS=%d DC=%d RST=%d FAN_PWM_PIN=%d MQTT_HOST=%s\n",
                 Config::OLED_CS, Config::OLED_DC, Config::OLED_RST,
@@ -1616,7 +1617,6 @@ void setup() {
   runtimeConfig.begin();
   display.begin();
   fanController.begin();
-  configPortal.beginServer(networkConfig);
   ensureWiFi();
   mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
   mqttClient.setCallback(mqttCallback);
