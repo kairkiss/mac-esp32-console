@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "v6.4-control-center";
-const char* FW_VERSION = "v7.0.0-alpha1";
+const char* FW_VERSION = "v7.0.0-alpha2";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 

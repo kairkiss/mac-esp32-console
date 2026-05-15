@@ -23,7 +23,7 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 中文简介：这是一个本地优先的 Mac 桌面状态屏 / ESP32 桌宠项目。Mac 负责采集状态和处理高级逻辑，Node-RED 负责状态编排与 HTTP API，MQTT 负责通信，ESP32 负责本地表情引擎、OLED 渲染、设备状态与 failsafe。
 
-Current version: `v7.0.0-alpha1`
+Current version: `v7.0.0-alpha2`
 
 ---
 
@@ -77,22 +77,23 @@ The app includes an in-app diagnostics page and a terminal doctor script:
 
 It checks Mosquitto, Node-RED, Hammerspoon, Mac telemetry script, console endpoints, ESP32 status and local network IP candidates.
 
-### v7.0.0-alpha1 additions
+### v7.0.0-alpha2 additions
 
-- ESP32 OTA status and LAN firmware upload first stage.
-- Enhanced Device page with copy status, diagnostic export, test expressions and bitmap widgets.
-- Mac ecosystem display presets for coding, music, calendar, night, dreamcore, diagnostics, OTA, network error and dashboard.
-- Foreground window context and best-effort now-playing provider.
-- Network reason reporting for Wi-Fi, MQTT and stale Mac state.
-- Telegram `/wake` now wakes the OLED screen rather than implying the Mac was unlocked.
+- Automatic scene scheduler driven by Mac context, device health, quiet hours and cooldowns.
+- Apple Context improvements for current window, Now Playing, calendar permission/status and Shortcuts workflows.
+- OTA multipart upload, OTA token support and clearer OTA security state.
+- Setup AP lifecycle controls so the configuration hotspot is not kept open during normal operation.
+- Safer Telegram authorization defaults with an explicit test mode.
+- Display Event Timeline for recent automatic/manual scene sends.
 
 See:
 
 ```text
-docs/V7_0_ALPHA1_PLAN.md
+docs/V7_0_ALPHA2_PLAN.md
 docs/OTA_UPDATE.md
 docs/MAC_ECOSYSTEM_DISPLAY.md
 docs/SHORTCUTS_INTEGRATION.md
+docs/SECURITY_NOTES.md
 ```
 
 ---
