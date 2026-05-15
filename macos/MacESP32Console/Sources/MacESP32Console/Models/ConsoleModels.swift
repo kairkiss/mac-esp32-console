@@ -84,7 +84,7 @@ struct DeviceStatusSnapshot {
     var macState: [String: String] = [:]
     var updatedAt = Date.distantPast
 
-    var firmware: String { petState["fw"] ?? "--" }
+    var firmware: String { petState["fw_version"] ?? petState["fw"] ?? "--" }
     var ip: String { petState["ip"] ?? "--" }
     var rssi: String { petState["rssi"] ?? "--" }
     var mqttHost: String { petState["mqtt_host"] ?? "--" }
@@ -92,6 +92,9 @@ struct DeviceStatusSnapshot {
     var uptimeMs: String { petState["uptime_ms"] ?? "--" }
     var heap: String { petState["heap"] ?? petState["free_heap"] ?? "--" }
     var configPortal: String { petState["config_portal"] ?? "--" }
+    var configPortalReason: String { petState["config_portal_reason"] ?? "--" }
+    var configPortalAgeMs: String { petState["config_portal_age_ms"] ?? "0" }
+    var configPortalTimeoutMs: String { petState["config_portal_timeout_ms"] ?? "0" }
     var screenOffReason: String { petState["screen_off_reason"] ?? "--" }
     var lastMacStateAgeMs: String { petState["last_mac_state_age_ms"] ?? "--" }
     var tempSeen: String { petState["temp_c_seen"] ?? "--" }
@@ -113,21 +116,75 @@ struct DeviceStatusSnapshot {
 struct OTAStatusSnapshot: Decodable {
     var ok: Bool
     var fw: String
+    var fwVersion: String
     var freeHeap: Int
     var sketchSize: Int
     var freeSketchSpace: Int
     var otaSupported: Bool
+    var tokenRequired: Bool
+    var securityLevel: String
+    var lastOTAResult: String
+    var lastOTAError: String
     var reason: String
 
     enum CodingKeys: String, CodingKey {
         case ok, fw, reason
+        case fwVersion = "fw_version"
         case freeHeap = "free_heap"
         case sketchSize = "sketch_size"
         case freeSketchSpace = "free_sketch_space"
         case otaSupported = "ota_supported"
+        case tokenRequired = "token_required"
+        case securityLevel = "security_level"
+        case lastOTAResult = "last_ota_result"
+        case lastOTAError = "last_ota_error"
     }
 
-    static let empty = OTAStatusSnapshot(ok: false, fw: "--", freeHeap: 0, sketchSize: 0, freeSketchSpace: 0, otaSupported: false, reason: "not_checked")
+    init(
+        ok: Bool,
+        fw: String,
+        fwVersion: String,
+        freeHeap: Int,
+        sketchSize: Int,
+        freeSketchSpace: Int,
+        otaSupported: Bool,
+        tokenRequired: Bool,
+        securityLevel: String,
+        lastOTAResult: String,
+        lastOTAError: String,
+        reason: String
+    ) {
+        self.ok = ok
+        self.fw = fw
+        self.fwVersion = fwVersion
+        self.freeHeap = freeHeap
+        self.sketchSize = sketchSize
+        self.freeSketchSpace = freeSketchSpace
+        self.otaSupported = otaSupported
+        self.tokenRequired = tokenRequired
+        self.securityLevel = securityLevel
+        self.lastOTAResult = lastOTAResult
+        self.lastOTAError = lastOTAError
+        self.reason = reason
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try container.decodeIfPresent(Bool.self, forKey: .ok) ?? false
+        fw = try container.decodeIfPresent(String.self, forKey: .fw) ?? "--"
+        fwVersion = try container.decodeIfPresent(String.self, forKey: .fwVersion) ?? fw
+        freeHeap = try container.decodeIfPresent(Int.self, forKey: .freeHeap) ?? 0
+        sketchSize = try container.decodeIfPresent(Int.self, forKey: .sketchSize) ?? 0
+        freeSketchSpace = try container.decodeIfPresent(Int.self, forKey: .freeSketchSpace) ?? 0
+        otaSupported = try container.decodeIfPresent(Bool.self, forKey: .otaSupported) ?? false
+        tokenRequired = try container.decodeIfPresent(Bool.self, forKey: .tokenRequired) ?? false
+        securityLevel = try container.decodeIfPresent(String.self, forKey: .securityLevel) ?? "unknown"
+        lastOTAResult = try container.decodeIfPresent(String.self, forKey: .lastOTAResult) ?? "none"
+        lastOTAError = try container.decodeIfPresent(String.self, forKey: .lastOTAError) ?? ""
+        reason = try container.decodeIfPresent(String.self, forKey: .reason) ?? "not_checked"
+    }
+
+    static let empty = OTAStatusSnapshot(ok: false, fw: "--", fwVersion: "--", freeHeap: 0, sketchSize: 0, freeSketchSpace: 0, otaSupported: false, tokenRequired: false, securityLevel: "not_checked", lastOTAResult: "none", lastOTAError: "", reason: "not_checked")
 }
 
 struct OLEDBitmap {
@@ -192,6 +249,18 @@ struct SceneCommand: Encodable {
 struct DeviceCommand: Encodable {
     let v: Int
     let action: String
+    var timeoutMs: Int? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case v, action
+        case timeoutMs = "timeout_ms"
+    }
+}
+
+struct OTAConfigCommand: Encodable {
+    let v: Int
+    let action: String
+    let token: String
 }
 
 struct NetworkConfigCommand: Encodable {

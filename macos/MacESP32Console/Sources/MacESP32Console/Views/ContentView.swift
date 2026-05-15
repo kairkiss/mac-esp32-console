@@ -366,6 +366,8 @@ private struct WizardAIAndTelegramStep: View {
                 .textFieldStyle(.roundedBorder)
             TextField("允许的 chat_id，多个用逗号分隔", text: $store.telegramAllowedChatId)
                 .textFieldStyle(.roundedBorder)
+            Toggle("测试模式：允许所有 chat_id", isOn: $store.telegramAllowAllChatsForTesting)
+                .toggleStyle(.checkbox)
             Toggle("启动 App 后自动监听 Telegram", isOn: $store.telegramAutoStart)
                 .toggleStyle(.checkbox)
             Text("API Key、Bot Token 和 Wi-Fi 密码保存到 macOS Keychain，不写入仓库。")
@@ -673,7 +675,7 @@ private struct DevicePanel: View {
                             Button {
                                 Task { await store.startConfigPortal() }
                             } label: {
-                                Label("开启配网热点", systemImage: "wifi.router")
+                                Label("开启配网热点 10 分钟", systemImage: "wifi.router")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.bordered)
@@ -689,13 +691,21 @@ private struct DevicePanel: View {
                             .buttonStyle(.bordered)
 
                             Button {
-                                Task { await store.clearSceneDevice() }
+                                Task { await store.stopConfigPortal() }
                             } label: {
-                                Label("回到表情", systemImage: "face.smiling")
+                                Label("关闭配置热点", systemImage: "wifi.slash")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.bordered)
                         }
+
+                        Button {
+                            Task { await store.clearSceneDevice() }
+                        } label: {
+                            Label("回到表情", systemImage: "face.smiling")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
 
                         Button {
                             Task { await store.testPatternDevice() }
@@ -839,15 +849,37 @@ private struct OTAUpdatePanel: View {
                     Spacer()
                     StatusPill(text: store.otaStatus.otaSupported ? "SUPPORTED" : "CHECK", isOn: store.otaStatus.otaSupported)
                 }
-                Text("第一阶段使用 ESP32 HTTP Update API。若当前分区不支持 OTA，会明确返回错误，需要先用 USB 刷入支持 OTA 的分区方案。")
+                Text("alpha2 使用 multipart/form-data 上传。Token 为空时仅适合可信局域网；写入 Token 后上传必须带 X-OTA-Token。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-                    DeviceFact(title: "FW", value: store.otaStatus.fw)
+                    DeviceFact(title: "FW", value: store.otaStatus.fwVersion)
+                    DeviceFact(title: "Security", value: store.otaStatus.securityLevel)
+                    DeviceFact(title: "Token", value: store.otaStatus.tokenRequired ? "required" : "open")
+                    DeviceFact(title: "Last OTA", value: store.otaStatus.lastOTAResult)
                     DeviceFact(title: "Free heap", value: "\(store.otaStatus.freeHeap)")
                     DeviceFact(title: "Sketch", value: "\(store.otaStatus.sketchSize)")
                     DeviceFact(title: "Free space", value: "\(store.otaStatus.freeSketchSpace)")
+                }
+
+                SecureField("OTA Token", text: $store.otaToken)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Button {
+                        store.generateOTAToken()
+                    } label: {
+                        Label("生成随机 Token", systemImage: "key")
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        Task { await store.writeOTATokenToDevice() }
+                    } label: {
+                        Label("写入 OTA Token 到设备", systemImage: "lock.shield")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(store.isOTAWorking || store.otaToken.trimmingCharacters(in: .whitespacesAndNewlines).count < 8)
                 }
 
                 ProgressView(value: store.otaProgress)
@@ -877,7 +909,7 @@ private struct OTAUpdatePanel: View {
                         Label("上传固件", systemImage: "arrow.up.circle")
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(store.isOTAWorking || store.otaSelectedFile == nil)
+                    .disabled(store.isOTAWorking || store.otaSelectedFile == nil || (store.otaStatus.tokenRequired && store.otaToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
         }
@@ -943,6 +975,9 @@ private struct DeviceStatusPanel: View {
                     DeviceFact(title: "Uptime", value: store.deviceStatus.uptimeMs)
                     DeviceFact(title: "Heap", value: store.deviceStatus.heap)
                     DeviceFact(title: "Config AP", value: store.deviceStatus.configPortal)
+                    DeviceFact(title: "AP Reason", value: store.deviceStatus.configPortalReason)
+                    DeviceFact(title: "AP Age", value: store.deviceStatus.configPortalAgeMs)
+                    DeviceFact(title: "AP Timeout", value: store.deviceStatus.configPortalTimeoutMs)
                     DeviceFact(title: "Screen off", value: store.deviceStatus.screenOffReason)
                     DeviceFact(title: "Mac age", value: store.deviceStatus.lastMacStateAgeMs)
                     DeviceFact(title: "Temp seen", value: store.deviceStatus.tempSeen)
@@ -1023,6 +1058,11 @@ private struct TelegramRemoteCard: View {
 
             TextField("允许的 chat_id，多个用逗号分隔", text: $store.telegramAllowedChatId)
                 .textFieldStyle(.roundedBorder)
+            Toggle("测试模式：允许所有 chat_id", isOn: $store.telegramAllowAllChatsForTesting)
+                .toggleStyle(.checkbox)
+            Text(store.telegramAllowAllChatsForTesting ? "当前策略：测试允许所有 chat_id。" : "当前策略：仅白名单。未填写 chat_id 时不会执行设备操作。")
+                .font(.caption)
+                .foregroundStyle(store.telegramAllowAllChatsForTesting ? .orange : .secondary)
 
             Toggle("启动 App 后自动监听", isOn: $store.telegramAutoStart)
                 .toggleStyle(.checkbox)

@@ -80,10 +80,16 @@ struct NodeRedClient {
         }
     }
 
-    func sendDeviceAction(_ action: String) async throws {
+    func sendDeviceAction(_ action: String, timeoutMs: Int? = nil) async throws {
         let root = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(root)/mac-esp32/console/device") else { throw URLError(.badURL) }
-        try await post(DeviceCommand(v: 1, action: action), to: url)
+        try await post(DeviceCommand(v: 1, action: action, timeoutMs: timeoutMs), to: url)
+    }
+
+    func sendOTAConfig(token: String) async throws {
+        let root = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(root)/mac-esp32/console/ota") else { throw URLError(.badURL) }
+        try await post(OTAConfigCommand(v: 1, action: "set_token", token: token), to: url)
     }
 
     func sendNetworkConfig(ssid: String, password: String, mqttHost: String, mqttPort: Int) async throws {

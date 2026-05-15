@@ -243,11 +243,21 @@ if (msg.req && routeIs("/bkb/console/scene", "/mac-esp32/console/scene")) {
 }
 
 if (msg.req && routeIs("/bkb/console/device", "/mac-esp32/console/device")) {
-  const action = String(payload.action || "");
+  const action = String(payload.action || payload.command || "");
   if (!action) return [null, null, httpJson({ ok: false, error: "missing action" }, 400)];
   const cmd = { v: 1, action, source: "console" };
+  if (payload.timeout_ms) cmd.timeout_ms = clamp(payload.timeout_ms, 1000, 3600000);
   node.status({ fill: "green", shape: "dot", text: `device ${action}` });
   return [[mqtt("bkb/desk1/cmd/device", cmd, false)], null, httpJson({ ok: true })];
+}
+
+if (msg.req && routeIs("/bkb/console/ota", "/mac-esp32/console/ota")) {
+  const action = String(payload.action || "");
+  const token = String(payload.token || "");
+  if (action !== "set_token" || token.length < 8) return [null, null, httpJson({ ok: false, error: "invalid ota token command" }, 400)];
+  const cmd = { v: 1, action, token, source: "console" };
+  node.status({ fill: "yellow", shape: "ring", text: "ota token update" });
+  return [[mqtt("bkb/desk1/cmd/ota", cmd, false)], null, httpJson({ ok: true })];
 }
 
 if (msg.req && routeIs("/bkb/console/netconfig", "/mac-esp32/console/netconfig")) {
@@ -544,6 +554,32 @@ flow = [
         "swaggerDoc": "",
         "x": 190,
         "y": 525,
+        "wires": [["bkb_controller_v6_lite"]]
+    },
+    {
+        "id": "bkb_console_ota_in_v6_lite",
+        "type": "http in",
+        "z": "bkb_tab_v6_lite",
+        "name": "Console OTA config",
+        "url": "/bkb/console/ota",
+        "method": "post",
+        "upload": False,
+        "swaggerDoc": "",
+        "x": 190,
+        "y": 550,
+        "wires": [["bkb_controller_v6_lite"]]
+    },
+    {
+        "id": "mac_esp32_console_ota_in_v6_lite",
+        "type": "http in",
+        "z": "bkb_tab_v6_lite",
+        "name": "Mac-esp32 OTA config",
+        "url": "/mac-esp32/console/ota",
+        "method": "post",
+        "upload": False,
+        "swaggerDoc": "",
+        "x": 190,
+        "y": 555,
         "wires": [["bkb_controller_v6_lite"]]
     },
     {

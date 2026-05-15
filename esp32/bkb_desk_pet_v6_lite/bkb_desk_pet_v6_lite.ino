@@ -32,10 +32,11 @@ const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
 const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
-const char* FW_NAME = "v6.4-control-center";
+const char* FW_NAME = "MacESP32Console";
 const char* FW_VERSION = "v7.0.0-alpha2";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
+const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
 
 const uint8_t OLED_CS = 33;
 const uint8_t OLED_DC = 27;
@@ -1054,45 +1055,115 @@ class ConfigPortal {
 public:
   WebServer server;
   bool active = false;
+  bool serverStarted = false;
   bool otaActive = false;
+  bool otaRejected = false;
   unsigned long otaLastMs = 0;
+  unsigned long startedAt = 0;
+  unsigned long timeoutMs = Config::CONFIG_PORTAL_TIMEOUT_MS;
   size_t otaTotal = 0;
+  size_t otaExpected = 0;
+  String reason = "";
+  String otaToken = "";
+  String lastOtaResult = "none";
+  String lastOtaError = "";
 
   ConfigPortal() : server(80) {}
 
-  void begin(NetworkConfig& cfg, DisplayEngine& display) {
-    if (active) return;
+  void beginServer(NetworkConfig& cfg) {
+    prefs.begin("bkb-sec", false);
+    otaToken = prefs.getString("ota", "");
+    if (!serverStarted) {
+      bindRoutes(cfg);
+      const char* headerKeys[] = {"X-OTA-Token", "Content-Length"};
+      server.collectHeaders(headerKeys, 2);
+      server.begin();
+      serverStarted = true;
+    }
+  }
+
+  void begin(NetworkConfig& cfg, DisplayEngine& display, const String& why = "manual", unsigned long timeout = Config::CONFIG_PORTAL_TIMEOUT_MS) {
+    beginServer(cfg);
+    if (active) {
+      reason = why;
+      timeoutMs = timeout;
+      startedAt = millis();
+      return;
+    }
     WiFi.mode(WIFI_AP_STA);
     WiFi.softAP(Config::CONFIG_AP_SSID, Config::CONFIG_AP_PASS);
     active = true;
-    bindRoutes(cfg);
-    server.begin();
+    reason = why;
+    timeoutMs = timeout;
+    startedAt = millis();
     display.setScreen(true);
-    display.drawText("Config AP", Config::CONFIG_AP_SSID, "192.168.4.1", "pass macesp32");
-    Serial.printf("Config portal active: ssid=%s ip=%s\n", Config::CONFIG_AP_SSID, WiFi.softAPIP().toString().c_str());
+    display.drawText("Config AP", Config::CONFIG_AP_SSID, "192.168.4.1", "10 min");
+    Serial.printf("Config portal active: reason=%s ssid=%s ip=%s\n", reason.c_str(), Config::CONFIG_AP_SSID, WiFi.softAPIP().toString().c_str());
   }
 
-  void loop() {
-    if (active) server.handleClient();
+  void stop(DisplayEngine& display) {
+    if (!active) return;
+    WiFi.softAPdisconnect(true);
+    active = false;
+    reason = "";
+    startedAt = 0;
+    display.drawText("Config AP", "closed", "", "");
+  }
+
+  void saveOtaToken(const String& token) {
+    otaToken = token;
+    prefs.putString("ota", otaToken);
+  }
+
+  unsigned long ageMs() const {
+    return active && startedAt ? millis() - startedAt : 0;
+  }
+
+  void loop(DisplayEngine& display) {
+    if (serverStarted) server.handleClient();
+    if (active && timeoutMs > 0 && ageMs() > timeoutMs && !otaActive) {
+      stop(display);
+    }
   }
 
 private:
+  Preferences prefs;
+
   String otaStatusJson() {
-    StaticJsonDocument<384> doc;
+    StaticJsonDocument<640> doc;
     size_t sketchSize = ESP.getSketchSize();
     size_t freeSpace = ESP.getFreeSketchSpace();
     bool supported = freeSpace > 0;
+    bool tokenRequired = otaToken.length() > 0;
     doc["ok"] = true;
-    doc["fw"] = Config::FW_NAME;
+    doc["fw"] = "MacESP32Console";
     doc["fw_version"] = Config::FW_VERSION;
     doc["free_heap"] = ESP.getFreeHeap();
     doc["sketch_size"] = sketchSize;
     doc["free_sketch_space"] = freeSpace;
     doc["ota_supported"] = supported;
+    doc["token_required"] = tokenRequired;
+    doc["security_level"] = tokenRequired ? "token_required" : "open_lan_alpha";
+    doc["last_ota_result"] = lastOtaResult;
+    doc["last_ota_error"] = lastOtaError;
     doc["reason"] = supported ? "ok" : "no_ota_partition_or_no_free_sketch_space";
-    char out[384];
+    char out[640];
     size_t n = serializeJson(doc, out);
     return String(out).substring(0, n);
+  }
+
+  bool tokenAllowed() {
+    if (otaToken.length() == 0) return true;
+    return server.header("X-OTA-Token") == otaToken;
+  }
+
+  void failOta(const String& message) {
+    lastOtaResult = "failed";
+    lastOtaError = message;
+    otaRejected = true;
+    Update.abort();
+    display.setScreen(true);
+    display.drawText(message == "token_failed" ? "TOKEN FAIL" : "OTA FAIL", message, "current fw kept", "");
   }
 
   void bindRoutes(NetworkConfig& cfg) {
@@ -1131,11 +1202,18 @@ private:
     });
     server.on("/ota/upload", HTTP_POST, [this]() {
       server.sendHeader("Access-Control-Allow-Origin", "*");
-      if (Update.hasError()) {
+      if (otaRejected) {
+        int code = lastOtaError == "token_failed" ? 403 : 400;
+        server.send(code, "application/json", "{\"ok\":false,\"error\":\"" + lastOtaError + "\"}");
+      } else if (Update.hasError()) {
+        lastOtaResult = "failed";
+        lastOtaError = "update_failed";
         display.setScreen(true);
         display.drawText("OTA FAIL", String(Update.getError()), "current fw kept", "");
         server.send(500, "application/json", "{\"ok\":false,\"error\":\"update_failed\"}");
       } else {
+        lastOtaResult = "success";
+        lastOtaError = "";
         display.setScreen(true);
         display.drawText("OTA", "REBOOTING", "", "");
         server.send(200, "application/json", "{\"ok\":true,\"rebooting\":true}");
@@ -1147,33 +1225,47 @@ private:
       HTTPUpload& upload = server.upload();
       if (upload.status == UPLOAD_FILE_START) {
         otaActive = true;
+        otaRejected = false;
         otaTotal = 0;
+        otaExpected = (size_t)server.header("Content-Length").toInt();
         otaLastMs = millis();
         display.setScreen(true);
-        display.drawText("OTA READY", "UPDATING", "0%", "");
+        display.drawText("OTA READY", "CHECKING", upload.filename, "");
+        if (!tokenAllowed()) {
+          failOta("token_failed");
+          return;
+        }
         size_t freeSpace = ESP.getFreeSketchSpace();
         if (freeSpace == 0 || !Update.begin(freeSpace)) {
-          display.drawText("OTA FAIL", "no ota space", "", "");
+          failOta("no_ota_space");
+          return;
         }
+        lastOtaResult = "uploading";
+        lastOtaError = "";
       } else if (upload.status == UPLOAD_FILE_WRITE) {
-        if (!Update.hasError()) {
+        if (!otaRejected && !Update.hasError()) {
           size_t written = Update.write(upload.buf, upload.currentSize);
+          if (written != upload.currentSize) {
+            failOta("write_incomplete");
+            return;
+          }
           otaTotal += written;
           if (millis() - otaLastMs > 350) {
             otaLastMs = millis();
-            int pct = ESP.getFreeSketchSpace() > 0 ? min(99, (int)((otaTotal * 100UL) / ESP.getFreeSketchSpace())) : 0;
-            display.drawText("OTA UPDATE", "UPDATING", String(pct) + "%", "");
+            int pct = otaExpected > 0 ? min(99, (int)((otaTotal * 100UL) / otaExpected)) : 0;
+            String line = otaExpected > 0 ? String(pct) + "%" : String(otaTotal) + "B";
+            display.drawText("OTA UPDATE", "WRITING", line, "");
           }
         }
       } else if (upload.status == UPLOAD_FILE_END) {
+        if (otaRejected) return;
         display.drawText("OTA UPDATE", "VERIFYING", String(otaTotal) + " bytes", "");
         if (!Update.end(true)) {
-          display.drawText("OTA FAIL", String(Update.getError()), "current fw kept", "");
+          failOta("verify_failed");
         }
       } else if (upload.status == UPLOAD_FILE_ABORTED) {
-        Update.abort();
         otaActive = false;
-        display.drawText("OTA FAIL", "aborted", "current fw kept", "");
+        failOta("aborted");
       }
     });
     server.on("/config", HTTP_OPTIONS, [this]() {
@@ -1271,6 +1363,9 @@ void publishPetState(bool retain) {
   doc["network_reason"] = networkReason();
   doc["config_portal"] = configPortal.active;
   doc["config_ap"] = Config::CONFIG_AP_SSID;
+  doc["config_portal_reason"] = configPortal.reason;
+  doc["config_portal_age_ms"] = configPortal.ageMs();
+  doc["config_portal_timeout_ms"] = configPortal.timeoutMs;
   doc["mac_link"] = macLink.macAvailable() ? "ok" : (macLink.longOffline() ? "offline" : "stale");
   doc["mood"] = moodName(faceEngine.mood);
   doc["current_mood"] = moodName(faceEngine.mood);
@@ -1312,6 +1407,9 @@ void publishTelemetry() {
   doc["mqtt_connected"] = mqttClient.connected();
   doc["config_portal"] = configPortal.active;
   doc["config_ap"] = Config::CONFIG_AP_SSID;
+  doc["config_portal_reason"] = configPortal.reason;
+  doc["config_portal_age_ms"] = configPortal.ageMs();
+  doc["config_portal_timeout_ms"] = configPortal.timeoutMs;
   doc["mood"] = moodName(faceEngine.mood);
   doc["current_mood"] = moodName(faceEngine.mood);
   doc["scene"] = sceneEngine.sceneName();
@@ -1422,7 +1520,11 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
       sceneEngine.showText("Mac-esp32\nTEST\n128x64", 6000, "full", "device");
       publishPetState(true);
     } else if (action == "config_portal") {
-      configPortal.begin(networkConfig, display);
+      unsigned long timeout = (unsigned long)(doc["timeout_ms"] | Config::CONFIG_PORTAL_TIMEOUT_MS);
+      configPortal.begin(networkConfig, display, "app_command", timeout);
+      publishPetState(true);
+    } else if (action == "config_portal_stop") {
+      configPortal.stop(display);
       publishPetState(true);
     } else if (action == "reboot") {
       publishPetState(true);
@@ -1438,6 +1540,13 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
     publishPetState(true);
     delay(250);
     ESP.restart();
+  } else if (topic == "bkb/desk1/cmd/ota") {
+    String token = doc["token"] | "";
+    String action = doc["action"] | "";
+    if (action == "set_token" && token.length() >= 8) {
+      configPortal.saveOtaToken(token);
+      publishPetState(true);
+    }
   } else if (topic == "bkb/desk1/desired/system" || topic == "bkb/desk1/desired/face" || topic == "bkb/desk1/desired/display") {
     handleCompatTopic(topic, doc);
   }
@@ -1451,7 +1560,7 @@ bool connectMqtt() {
     mqttFailCount++;
     display.setScreen(true);
     display.drawText("MQTT fail", networkConfig.mqttHost, String(networkConfig.mqttPort), "check Mac IP");
-    if (mqttFailCount >= 3) configPortal.begin(networkConfig, display);
+    if (mqttFailCount >= 3) configPortal.begin(networkConfig, display, "mqtt_failed", Config::CONFIG_PORTAL_TIMEOUT_MS);
     return false;
   }
   mqttFailCount = 0;
@@ -1464,6 +1573,7 @@ bool connectMqtt() {
   mqttClient.subscribe("bkb/desk1/cmd/scene");
   mqttClient.subscribe("bkb/desk1/cmd/device");
   mqttClient.subscribe("bkb/desk1/cmd/netconfig");
+  mqttClient.subscribe("bkb/desk1/cmd/ota");
   mqttClient.subscribe("bkb/desk1/desired/system");
   mqttClient.subscribe("bkb/desk1/desired/face");
   mqttClient.subscribe("bkb/desk1/desired/display");
@@ -1490,7 +1600,7 @@ void ensureWiFi() {
   } else {
     Serial.println("WiFi failed; local fallback");
     display.drawText("Wi-Fi fail", networkConfig.wifiSsid, "Setup AP", Config::CONFIG_AP_SSID);
-    configPortal.begin(networkConfig, display);
+    configPortal.begin(networkConfig, display, "wifi_failed", Config::CONFIG_PORTAL_TIMEOUT_MS);
   }
 }
 
@@ -1506,8 +1616,8 @@ void setup() {
   runtimeConfig.begin();
   display.begin();
   fanController.begin();
+  configPortal.beginServer(networkConfig);
   ensureWiFi();
-  configPortal.begin(networkConfig, display);
   mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
   mqttClient.setCallback(mqttCallback);
   mqttClient.setBufferSize(4096);
@@ -1515,7 +1625,7 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
-  configPortal.loop();
+  configPortal.loop(display);
   if (configPortal.otaActive) {
     return;
   }

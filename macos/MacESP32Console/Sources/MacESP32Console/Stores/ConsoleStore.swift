@@ -29,6 +29,7 @@ final class ConsoleStore: ObservableObject {
     @Published var telegramToken = "" { didSet { saveSecret(telegramToken, account: "telegramToken") } }
     @Published var telegramAllowedChatId = "" { didSet { savePreference(telegramAllowedChatId, for: "telegramAllowedChatId") } }
     @Published var telegramAutoStart = false { didSet { savePreference(telegramAutoStart, for: "telegramAutoStart") } }
+    @Published var telegramAllowAllChatsForTesting = false { didSet { savePreference(telegramAllowAllChatsForTesting, for: "telegramAllowAllChatsForTesting") } }
     @Published var isTelegramRunning = false
     @Published var telegramLogs: [TelegramLogEntry] = []
 
@@ -55,6 +56,7 @@ final class ConsoleStore: ObservableObject {
     @Published var otaProgress = 0.0
     @Published var otaMessage = "未检查"
     @Published var isOTAWorking = false
+    @Published var otaToken = "" { didSet { saveSecret(otaToken, account: "otaToken") } }
 
     @Published var logs: [String] = []
 
@@ -78,6 +80,7 @@ final class ConsoleStore: ObservableObject {
         telegramToken = KeychainStore.read("telegramToken")
         telegramAllowedChatId = defaults.string(forKey: "telegramAllowedChatId") ?? telegramAllowedChatId
         telegramAutoStart = defaults.object(forKey: "telegramAutoStart") as? Bool ?? telegramAutoStart
+        telegramAllowAllChatsForTesting = defaults.object(forKey: "telegramAllowAllChatsForTesting") as? Bool ?? telegramAllowAllChatsForTesting
         setupCompleted = defaults.object(forKey: "setupCompleted") as? Bool ?? setupCompleted
         wifiSSID = defaults.string(forKey: "wifiSSID") ?? wifiSSID
         wifiPassword = KeychainStore.read("wifiPassword")
@@ -85,6 +88,7 @@ final class ConsoleStore: ObservableObject {
         mqttPort = defaults.object(forKey: "mqttPort") as? Int ?? mqttPort
         configPortalURL = defaults.string(forKey: "configPortalURL") ?? configPortalURL
         autoUpdateMQTTHost = defaults.object(forKey: "autoUpdateMQTTHost") as? Bool ?? autoUpdateMQTTHost
+        otaToken = KeychainStore.read("otaToken")
         bitmap = OLEDRenderer.render(text: text, style: style)
         isRestoringPreferences = false
         log("Console ready")
@@ -240,8 +244,8 @@ final class ConsoleStore: ObservableObject {
     }
 
     func checkMacIPDrift() async {
-        let report = await DiagnosticService(nodeRedURL: nodeRedURL).run(deviceStatus: deviceStatus)
-        guard let ip = report.macIPs.first(where: { !$0.hasPrefix("192.168.4.") }) ?? report.macIPs.first else { return }
+        let ips = await LocalNetworkService().localIPAddresses()
+        guard let ip = ips.first(where: { !$0.hasPrefix("192.168.4.") }) ?? ips.first else { return }
         currentMacIPHint = ip
         if autoUpdateMQTTHost && macMqttHost != ip {
             macMqttHost = ip
@@ -316,7 +320,11 @@ final class ConsoleStore: ObservableObject {
     }
 
     func startConfigPortal() async {
-        await sendDeviceAction("config_portal", label: "Config portal")
+        await sendDeviceAction("config_portal", label: "Config portal", timeoutMs: 600_000)
+    }
+
+    func stopConfigPortal() async {
+        await sendDeviceAction("config_portal_stop", label: "Stop config portal")
     }
 
     func applyNetworkConfigOnline() async {
@@ -448,11 +456,39 @@ final class ConsoleStore: ObservableObject {
         defer { isOTAWorking = false }
         do {
             otaStatus = try await ESP32DirectClient(host: deviceStatus.ip).fetchOTAStatus()
-            otaMessage = otaStatus.otaSupported ? "OTA 可用" : "OTA 不可用：\(otaStatus.reason)"
+            otaMessage = otaStatus.otaSupported ? "OTA 可用，安全级别：\(otaStatus.securityLevel)" : "OTA 不可用：\(otaStatus.reason)"
             log("OTA status: \(otaMessage)")
         } catch {
             otaMessage = "OTA 查询失败：\(error.localizedDescription)"
             log(otaMessage)
+        }
+    }
+
+    func generateOTAToken() {
+        let bytes = (0..<24).map { _ in UInt8.random(in: 0...255) }
+        otaToken = Data(bytes).base64EncodedString()
+        otaMessage = "已生成 OTA Token，请写入设备"
+    }
+
+    func writeOTATokenToDevice() async {
+        let token = otaToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard token.count >= 8 else {
+            otaMessage = "OTA Token 至少 8 个字符"
+            return
+        }
+        guard deviceStatus.online else {
+            otaMessage = "ESP32 离线，无法写入 OTA Token"
+            return
+        }
+        isOTAWorking = true
+        defer { isOTAWorking = false }
+        do {
+            try await NodeRedClient(baseURL: nodeRedURL).sendOTAConfig(token: token)
+            otaMessage = "OTA Token 已下发，稍后重新查询状态"
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            await queryOTAStatus()
+        } catch {
+            otaMessage = "OTA Token 写入失败：\(error.localizedDescription)"
         }
     }
 
@@ -495,12 +531,16 @@ final class ConsoleStore: ObservableObject {
                 otaMessage = "当前分区不支持 OTA：\(status.reason)"
                 return
             }
+            if status.tokenRequired && otaToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                otaMessage = "设备要求 OTA Token，请先填写或生成 Token"
+                return
+            }
             if let size, size.intValue > status.freeSketchSpace {
                 otaMessage = "固件过大：\(size.intValue) > \(status.freeSketchSpace)"
                 return
             }
-            otaMessage = "正在上传 OTA..."
-            try await ESP32DirectClient(host: deviceStatus.ip).uploadFirmware(fileURL: file) { [weak self] value in
+            otaMessage = "正在上传 OTA（multipart，等待设备写入）..."
+            try await ESP32DirectClient(host: deviceStatus.ip).uploadFirmware(fileURL: file, otaToken: otaToken) { [weak self] value in
                 Task { @MainActor in self?.otaProgress = value }
             }
             otaMessage = "OTA 上传完成，ESP32 将重启"
@@ -550,11 +590,11 @@ final class ConsoleStore: ObservableObject {
         }
     }
 
-    private func sendDeviceAction(_ action: String, label: String) async {
+    private func sendDeviceAction(_ action: String, label: String, timeoutMs: Int? = nil) async {
         isDeviceBusy = true
         defer { isDeviceBusy = false }
         do {
-            try await NodeRedClient(baseURL: nodeRedURL).sendDeviceAction(action)
+            try await NodeRedClient(baseURL: nodeRedURL).sendDeviceAction(action, timeoutMs: timeoutMs)
             log("\(label) command sent")
         } catch {
             log("\(label) command failed: \(error.localizedDescription)")
@@ -712,7 +752,7 @@ final class ConsoleStore: ObservableObject {
     private func handleTelegram(text: String, chatId: Int64, client: TelegramClient) async {
         if !telegramChatAllowed(chatId) {
             telegramLog("TG blocked chat_id \(chatId)")
-            try? await client.sendMessage(chatId: chatId, text: "未授权 chat_id：\(chatId)")
+            try? await client.sendMessage(chatId: chatId, text: "未绑定 chat_id。你的 chat_id 是 \(chatId)。请在 App 的 Telegram 设置里填入它，或开启测试模式。")
             return
         }
         telegramLog("TG: \(text)")
@@ -775,7 +815,7 @@ final class ConsoleStore: ObservableObject {
 
     private func telegramChatAllowed(_ chatId: Int64) -> Bool {
         let allowed = telegramAllowedChatId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !allowed.isEmpty else { return true }
+        guard !allowed.isEmpty else { return telegramAllowAllChatsForTesting }
         return allowed
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
