@@ -1,6 +1,6 @@
 # Mac Ecosystem Display
 
-v7.0.0-alpha1 starts moving the OLED from simple text pages toward Mac-aware scenes.
+v7.0.0-alpha2 moves the OLED from manual-only scene presets toward Mac-aware automation.
 
 ## Display Model
 
@@ -28,6 +28,18 @@ First-stage presets:
 - `network_error`
 - `dashboard`
 
+## Display Automation
+
+The macOS app now evaluates automation rules every few seconds:
+
+- Coding: Terminal, Xcode, VS Code, Cursor, Arduino, Codex and Claude can trigger coding/dashboard scenes with a 60-second cooldown.
+- Music: Apple Music or Spotify track changes can trigger the music scene.
+- Calendar: the next event within 15 minutes can trigger a calendar reminder once.
+- Night/dreamcore: after 23:00 while active, the app can send a quiet ambient scene every 20 minutes.
+- Network error: non-`ok` device network reasons can trigger a network error scene if the ESP32 is reachable.
+
+Priority order is: alert > ota > manual > calendar > coding/music > ambient.
+
 Each preset has an id, title, mood hint, duration, priority, source, render strategy, and preview string.
 
 ## Widget Renderers
@@ -45,9 +57,10 @@ The app can render:
 
 First-stage providers:
 
-- Foreground app and window title via NSWorkspace and best-effort AppleScript.
-- Apple Music / Spotify now-playing via best-effort AppleScript.
-- Calendar provider placeholder, without forcing EventKit permission yet.
+- Foreground app and window title via NSWorkspace and best-effort AppleScript, with permission warning when blocked.
+- Apple Music / Spotify now-playing via best-effort AppleScript, including title, artist, album and progress when available.
+- Calendar provider uses EventKit read-only access for the next 24-hour event.
+- Reminders provider is currently a placeholder.
 
 Failures return nil or short diagnostics. They should not block the control console.
 

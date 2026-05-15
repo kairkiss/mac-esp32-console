@@ -1,0 +1,24 @@
+# Security Notes
+
+## Secrets
+
+Do not commit Wi-Fi passwords, Telegram tokens, DeepSeek keys or OTA tokens. The macOS app stores runtime secrets in macOS Keychain.
+
+## OTA
+
+v7.0.0-alpha2 supports an `X-OTA-Token` shared secret.
+
+- If no token is configured, `/ota/status` reports `security_level=open_lan_alpha`.
+- If a token is configured, `/ota/status` reports `security_level=token_required`.
+- The token is not returned by `/ota/status`.
+- This is LAN hardening, not signed firmware.
+
+Use OTA only on a trusted local network. If upload fails, the ESP32 should keep the current firmware and report `last_ota_error`.
+
+## Setup AP
+
+The setup hotspot should not stay open during normal Wi-Fi/MQTT operation. It opens when Wi-Fi fails, MQTT repeatedly fails, or the user explicitly opens it from the app. The default timeout is 10 minutes.
+
+## Telegram
+
+The Telegram bridge is deny-by-default when no chat allow-list is configured. The bot replies with the sender chat_id so the user can copy it into the app. A separate testing toggle can allow all chats temporarily.

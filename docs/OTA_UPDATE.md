@@ -1,6 +1,6 @@
 # ESP32 OTA Update
 
-v7.0.0-alpha1 adds a conservative LAN OTA path for the ESP32 firmware.
+v7.0.0-alpha2 adds multipart OTA upload and a simple OTA token.
 
 ## Endpoints
 
@@ -26,15 +26,23 @@ POST /ota/upload
 }
 ```
 
-`POST /ota/upload` accepts a raw `.bin` firmware image.
+`POST /ota/upload` accepts `multipart/form-data` with field name `firmware`.
+
+If a token is configured, include:
+
+```text
+X-OTA-Token: <token>
+```
 
 ## App Flow
 
 1. Open the Device page.
 2. Press `查询 OTA 状态`.
-3. Choose a `.bin` file.
-4. Upload only when the device is online and `ota_supported=true`.
-5. The OLED shows OTA progress and the board reboots after success.
+3. Generate or enter an OTA token.
+4. Write the token to the device if you want token-required mode.
+5. Choose a `.bin` file.
+6. Upload only when the device is online and `ota_supported=true`.
+7. The OLED shows OTA progress and the board reboots after success.
 
 ## Partition Requirement
 
@@ -46,7 +54,7 @@ If `/ota/status` reports unsupported or `free_sketch_space` is smaller than the 
 
 - Do not power off the ESP32 during OTA.
 - Do not upload non-ESP32 firmware.
-- Use OTA only on a trusted local network in alpha1.
+- Use OTA only on a trusted local network. The token is a shared secret, not firmware signing.
 - If OTA fails, the current firmware should continue running. Check the OLED and App error text, then retry or fall back to USB flashing.
 
 ## Future Work

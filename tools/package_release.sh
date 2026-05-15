@@ -3,8 +3,22 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/macos/MacESP32Console"
-VERSION="${1:-7.0.0-alpha1}"
-FORCE="${2:-}"
+RAW_VERSION="${1:-7.0.0-alpha2}"
+VERSION="${RAW_VERSION#v}"
+VERSION_LABEL="v${VERSION}"
+shift || true
+
+FORCE=false
+DRY_RUN=false
+STRICT=false
+for arg in "$@"; do
+  case "$arg" in
+    --force) FORCE=true ;;
+    --dry-run) DRY_RUN=true ;;
+    --strict) STRICT=true ;;
+    *) echo "unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
 
 APP_NAME="Mac-esp32控制台"
 PRODUCT_NAME="MacESP32Console"
@@ -16,13 +30,45 @@ DIST="$ROOT/dist"
 ZIP="$DIST/Mac-esp32-console-v${VERSION}-macOS.zip"
 NOTES="$DIST/RELEASE_NOTES_v${VERSION}.md"
 
+warn() {
+  echo "warning: $*" >&2
+  if $STRICT; then exit 2; fi
+}
+
+require_contains() {
+  local file="$1"
+  local pattern="$2"
+  local label="$3"
+  if ! grep -Fq "$pattern" "$file"; then
+    warn "$label does not match $VERSION in $file"
+  fi
+}
+
+require_contains "$ROOT/README.md" 'Current version: `'"$VERSION_LABEL"'`' "README Current version"
+require_contains "$ROOT/esp32/bkb_desk_pet_v6_lite/bkb_desk_pet_v6_lite.ino" 'FW_VERSION = "'"$VERSION_LABEL"'"' "ESP32 FW_VERSION"
+require_contains "$PROJECT/script/build_and_run.sh" 'APP_VERSION="${APP_VERSION:-'"$VERSION_LABEL"'}"' "build_and_run Info.plist version source"
+if [[ ! -f "$ROOT/docs/V7_0_ALPHA2_PLAN.md" ]]; then
+  warn "docs/V7_0_ALPHA2_PLAN.md is missing"
+fi
+if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
+  warn "git working tree is not clean"
+fi
+
 if [[ -e "$ZIP" || -e "$NOTES" ]]; then
-  if [[ "$FORCE" != "--force" ]]; then
+  if ! $FORCE && ! $DRY_RUN; then
     echo "release artifacts already exist. Re-run with --force to overwrite:" >&2
     echo "  $ZIP" >&2
     echo "  $NOTES" >&2
     exit 2
   fi
+fi
+
+if $DRY_RUN; then
+  echo "dry-run ok"
+  echo "version=$VERSION_LABEL"
+  echo "zip=$ZIP"
+  echo "notes=$NOTES"
+  exit 0
 fi
 
 rm -rf "$SCRATCH" "$BUILD_ROOT"
@@ -59,11 +105,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>$VERSION</string>
+  <string>$VERSION_LABEL</string>
   <key>CFBundleVersion</key>
   <string>7002</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>用于在 OLED 上显示未来日程提醒。</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>
@@ -79,31 +127,30 @@ SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 DATE="$(date +%Y-%m-%d)"
 
 cat > "$NOTES" <<NOTES
-# Mac-ESP32 Console v${VERSION}
+# Mac-ESP32 Console ${VERSION_LABEL}
 
 Date: ${DATE}
 Git commit: ${SHA}
 
 ## Highlights
 
-- ESP32 OTA status and LAN firmware upload first stage.
-- Device page: richer status fields, status copy, diagnostic export, test expression and widget buttons.
-- Network recovery: Mac IP drift detection and \`network_reason\` reporting.
-- DisplayKit: coding, music, calendar, night, dreamcore, diagnostics, OTA, network error, and dashboard scene presets.
-- Mac ecosystem providers: foreground window context and best-effort now-playing metadata.
-- Telegram \`/wake\` now wakes the OLED instead of implying Mac wake.
-- Menu bar icon is now a robot SF Symbol with fallback.
+- Automatic Display Automation rules for coding, music, calendar, night/dreamcore and network alerts.
+- Apple Context cards for current app/window, Now Playing and next calendar event.
+- OTA multipart upload with optional token enforcement and security status reporting.
+- Setup AP lifecycle controls with timeout and explicit open/close commands.
+- Safer Telegram authorization defaults.
+- Display Event Timeline for recent scene triggers.
 
 ## Known Limits
 
-- OTA requires an OTA-capable ESP32 partition layout and enough free sketch space.
-- OTA alpha1 is intended for trusted LAN use.
-- Calendar provider is a placeholder.
-- Now Playing is best effort and depends on local app permissions/state.
+- OTA token is simple shared-secret protection for trusted LAN use, not signed firmware.
+- Calendar access depends on macOS EventKit permission.
+- Now Playing is best effort through AppleScript.
+- Setup AP timeout depends on the ESP32 main loop staying healthy.
 
 ## OTA Notes
 
-Read \`docs/OTA_UPDATE.md\` before uploading firmware. If \`/ota/status\` reports unsupported, use USB flashing with an OTA-capable partition scheme first.
+Read \`docs/OTA_UPDATE.md\` and \`docs/SECURITY_NOTES.md\` before uploading firmware.
 NOTES
 
 echo "$ZIP"

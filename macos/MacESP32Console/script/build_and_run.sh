@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 APP_NAME="Mac-esp32控制台"
 PRODUCT_NAME="MacESP32Console"
 BUNDLE_ID="com.biankai.macesp32console"
-APP_VERSION="${APP_VERSION:-7.0.0-alpha2}"
+APP_VERSION="${APP_VERSION:-v7.0.0-alpha2}"
 BUILD_VERSION="${BUILD_VERSION:-7002}"
 DIST_DIR="$PWD/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
@@ -46,6 +46,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
   <string>$BUILD_VERSION</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>用于在 OLED 上显示未来日程提醒。</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>
