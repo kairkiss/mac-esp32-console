@@ -14,7 +14,7 @@ enum OLEDWidgetRenderer {
         }
     }
 
-    static func renderNowPlaying(title: String, artist: String, progress: Double) -> OLEDBitmap {
+    static func renderNowPlaying(title: String, artist: String, progress: Double?) -> OLEDBitmap {
         OLEDRenderer.renderCustom(idPrefix: "music") { ctx in
             drawHeader("NOW PLAYING", in: ctx)
             drawSmall(String(title.prefix(18)), x: 6, y: 22, in: ctx)
@@ -22,7 +22,63 @@ enum OLEDWidgetRenderer {
             ctx.setStrokeColor(NSColor.white.cgColor)
             ctx.stroke(CGRect(x: 8, y: 50, width: 112, height: 5))
             ctx.setFillColor(NSColor.white.cgColor)
-            ctx.fill(CGRect(x: 9, y: 51, width: max(2, min(110, 110 * progress)), height: 3))
+            ctx.fill(CGRect(x: 9, y: 51, width: max(2, min(110, 110 * (progress ?? 0))), height: 3))
+        }
+    }
+
+    static func renderAppContextCard(app: String, windowTitle: String) -> OLEDBitmap {
+        OLEDRenderer.renderCustom(idPrefix: "appctx") { ctx in
+            drawHeader("NOW USING", in: ctx)
+            drawSmall(String(app.prefix(18)), x: 6, y: 25, in: ctx)
+            drawSmall(String(windowTitle.prefix(20)), x: 6, y: 41, in: ctx)
+            drawCornerGlyph("APP", in: ctx)
+        }
+    }
+
+    static func renderFocusTimer(minutesLeft: Int, app: String, cpu: Int, temp: Int?) -> OLEDBitmap {
+        OLEDRenderer.renderCustom(idPrefix: "focus") { ctx in
+            drawHeader("FOCUS", in: ctx)
+            drawText(String(format: "%02d:00", max(0, minutesLeft)), x: 8, y: 22, color: .white, size: 16, in: ctx)
+            drawSmall(String(app.prefix(14)), x: 8, y: 46, in: ctx)
+            drawSmall("CPU \(cpu)%  T \(temp.map { "\($0)C" } ?? "--")", x: 8, y: 58, in: ctx)
+        }
+    }
+
+    static func renderReminderCard(items: [String]) -> OLEDBitmap {
+        OLEDRenderer.renderCustom(idPrefix: "reminder") { ctx in
+            drawHeader("REMINDERS", in: ctx)
+            for (index, item) in items.prefix(3).enumerated() {
+                drawSmall("- \(String(item.prefix(16)))", x: 6, y: 24 + CGFloat(index * 13), in: ctx)
+            }
+        }
+    }
+
+    static func renderTelegramToast(sender: String, text: String) -> OLEDBitmap {
+        OLEDRenderer.renderCustom(idPrefix: "tg") { ctx in
+            drawHeader("TELEGRAM", in: ctx)
+            drawSmall(String(sender.prefix(18)), x: 6, y: 25, in: ctx)
+            drawSmall(String(text.prefix(20)), x: 6, y: 42, in: ctx)
+        }
+    }
+
+    static func renderBuildStatus(status: String, project: String, progress: Double) -> OLEDBitmap {
+        OLEDRenderer.renderCustom(idPrefix: "build") { ctx in
+            drawHeader("BUILD", in: ctx)
+            drawSmall(status.uppercased(), x: 6, y: 23, in: ctx)
+            drawSmall(String(project.prefix(18)), x: 6, y: 37, in: ctx)
+            ctx.setStrokeColor(NSColor.white.cgColor)
+            ctx.stroke(CGRect(x: 8, y: 52, width: 112, height: 6))
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.fill(CGRect(x: 9, y: 53, width: max(1, min(110, 110 * progress)), height: 4))
+        }
+    }
+
+    static func renderSystemAlert(title: String, detail: String) -> OLEDBitmap {
+        OLEDRenderer.renderCustom(idPrefix: "alert") { ctx in
+            drawHeader("ALERT", in: ctx)
+            drawSmall(String(title.prefix(18)), x: 6, y: 26, in: ctx)
+            drawSmall(String(detail.prefix(20)), x: 6, y: 43, in: ctx)
+            drawCornerGlyph("!", in: ctx)
         }
     }
 

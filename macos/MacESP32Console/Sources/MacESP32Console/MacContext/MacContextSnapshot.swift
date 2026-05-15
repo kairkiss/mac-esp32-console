@@ -3,6 +3,8 @@ import Foundation
 struct MacContextSnapshot {
     var app: String = "Unknown"
     var windowTitle: String = ""
+    var permissionWarning: String?
+    var source: String = "NSWorkspace"
     var nowPlaying: NowPlayingSnapshot?
     var nextEvent: CalendarEventSnapshot?
     var updatedAt = Date()
@@ -11,11 +13,16 @@ struct MacContextSnapshot {
 struct NowPlayingSnapshot {
     var title: String
     var artist: String
-    var progress: Double
+    var album: String?
+    var isPlaying: Bool = true
+    var sourceApp: String
+    var progress: Double?
 }
 
 struct CalendarEventSnapshot {
     var title: String
     var time: String
     var minutesLeft: Int?
+    var calendarName: String?
+    var permissionWarning: String?
 }

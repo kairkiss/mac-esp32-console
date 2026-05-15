@@ -57,6 +57,14 @@ final class ConsoleStore: ObservableObject {
     @Published var otaMessage = "未检查"
     @Published var isOTAWorking = false
     @Published var otaToken = "" { didSet { saveSecret(otaToken, account: "otaToken") } }
+    @Published var displayAutomationEnabled = false { didSet { savePreference(displayAutomationEnabled, for: "displayAutomationEnabled") } }
+    @Published var automationCodingEnabled = true { didSet { savePreference(automationCodingEnabled, for: "automationCodingEnabled") } }
+    @Published var automationMusicEnabled = true { didSet { savePreference(automationMusicEnabled, for: "automationMusicEnabled") } }
+    @Published var automationCalendarEnabled = true { didSet { savePreference(automationCalendarEnabled, for: "automationCalendarEnabled") } }
+    @Published var automationNightEnabled = true { didSet { savePreference(automationNightEnabled, for: "automationNightEnabled") } }
+    @Published var automationNetworkEnabled = true { didSet { savePreference(automationNetworkEnabled, for: "automationNetworkEnabled") } }
+    @Published var automationPausedUntil: Date?
+    @Published var displayEvents: [DisplayEventTimelineEntry] = []
 
     @Published var logs: [String] = []
 
@@ -66,6 +74,7 @@ final class ConsoleStore: ObservableObject {
     private var lastStreamSend = Date.distantPast
     private var isRestoringPreferences = true
     private var isStartingTelegram = false
+    private var automationEngine = DisplayAutomationEngine()
 
     init() {
         let defaults = UserDefaults.standard
@@ -89,6 +98,12 @@ final class ConsoleStore: ObservableObject {
         configPortalURL = defaults.string(forKey: "configPortalURL") ?? configPortalURL
         autoUpdateMQTTHost = defaults.object(forKey: "autoUpdateMQTTHost") as? Bool ?? autoUpdateMQTTHost
         otaToken = KeychainStore.read("otaToken")
+        displayAutomationEnabled = defaults.object(forKey: "displayAutomationEnabled") as? Bool ?? displayAutomationEnabled
+        automationCodingEnabled = defaults.object(forKey: "automationCodingEnabled") as? Bool ?? automationCodingEnabled
+        automationMusicEnabled = defaults.object(forKey: "automationMusicEnabled") as? Bool ?? automationMusicEnabled
+        automationCalendarEnabled = defaults.object(forKey: "automationCalendarEnabled") as? Bool ?? automationCalendarEnabled
+        automationNightEnabled = defaults.object(forKey: "automationNightEnabled") as? Bool ?? automationNightEnabled
+        automationNetworkEnabled = defaults.object(forKey: "automationNetworkEnabled") as? Bool ?? automationNetworkEnabled
         bitmap = OLEDRenderer.render(text: text, style: style)
         isRestoringPreferences = false
         log("Console ready")
@@ -115,6 +130,7 @@ final class ConsoleStore: ObservableObject {
                 await self?.refreshMacContext()
                 await self?.refreshDeviceStatus()
                 await self?.checkMacIPDrift()
+                await self?.evaluateDisplayAutomation()
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
@@ -419,16 +435,39 @@ final class ConsoleStore: ObservableObject {
         await showPerformanceOnOLED()
     }
 
+    func showAppContextCard() async {
+        let image = OLEDWidgetRenderer.renderAppContextCard(app: macContext.app, windowTitle: macContext.windowTitle)
+        bitmap = image
+        await sendBitmapToOLED(image, durationMs: 7000, source: "mac_context", logPrefix: "App context")
+        displayEvents.insert(.init(rule: "manual", scene: .coding, reason: "app context"), at: 0)
+    }
+
+    func showMusicCard() async {
+        let playing = macContext.nowPlaying ?? NowPlayingSnapshot(title: "No track", artist: "Music", album: nil, isPlaying: false, sourceApp: "Music", progress: nil)
+        let image = OLEDWidgetRenderer.renderNowPlaying(title: playing.title, artist: playing.artist, progress: playing.progress)
+        bitmap = image
+        await sendBitmapToOLED(image, durationMs: 7000, source: "mac_context", logPrefix: "Now Playing")
+        displayEvents.insert(.init(rule: "manual", scene: .music, reason: playing.title), at: 0)
+    }
+
+    func showCalendarCard() async {
+        let event = macContext.nextEvent ?? CalendarEventSnapshot(title: "No upcoming event", time: "--", minutesLeft: nil, calendarName: nil, permissionWarning: nil)
+        let image = OLEDWidgetRenderer.renderCalendarNext(title: event.title, time: event.time, minutesLeft: event.minutesLeft)
+        bitmap = image
+        await sendBitmapToOLED(image, durationMs: 7000, source: "mac_context", logPrefix: "Calendar")
+        displayEvents.insert(.init(rule: "manual", scene: .calendar, reason: event.title), at: 0)
+    }
+
     func sendScenePreset(_ preset: DisplayScenePreset) async {
         let image: OLEDBitmap
         switch preset.id {
         case .coding:
             image = OLEDWidgetRenderer.renderMetricDashboard(cpu: performance.cpuPct, mem: performance.memPct, temp: performance.tempC, fan: deviceStatus.fanPct, app: macContext.app)
         case .music:
-            let playing = macContext.nowPlaying ?? NowPlayingSnapshot(title: "No track", artist: "Apple Music", progress: 0.2)
+            let playing = macContext.nowPlaying ?? NowPlayingSnapshot(title: "No track", artist: "Apple Music", album: nil, isPlaying: false, sourceApp: "Music", progress: nil)
             image = OLEDWidgetRenderer.renderNowPlaying(title: playing.title, artist: playing.artist, progress: playing.progress)
         case .calendar:
-            let event = macContext.nextEvent ?? CalendarEventSnapshot(title: "Calendar ready", time: "No access", minutesLeft: nil)
+            let event = macContext.nextEvent ?? CalendarEventSnapshot(title: "Calendar ready", time: "No access", minutesLeft: nil, calendarName: nil, permissionWarning: nil)
             image = OLEDWidgetRenderer.renderCalendarNext(title: event.title, time: event.time, minutesLeft: event.minutesLeft)
         case .night:
             image = OLEDWidgetRenderer.renderDreamcoreText(["夜深了", "屏幕轻一点", "我还醒着"])
@@ -445,6 +484,41 @@ final class ConsoleStore: ObservableObject {
         }
         bitmap = image
         await sendBitmapToOLED(image, durationMs: preset.durationMs, source: preset.source, logPrefix: preset.title)
+        displayEvents.insert(.init(rule: "manual", scene: preset.id, reason: preset.preview), at: 0)
+        displayEvents = Array(displayEvents.prefix(40))
+    }
+
+    func evaluateDisplayAutomationNow() async {
+        await evaluateDisplayAutomation(force: true)
+    }
+
+    func pauseDisplayAutomation30Minutes() {
+        automationPausedUntil = Date().addingTimeInterval(30 * 60)
+        log("Display automation paused for 30 minutes")
+    }
+
+    private func evaluateDisplayAutomation(force: Bool = false) async {
+        guard displayAutomationEnabled else { return }
+        if let until = automationPausedUntil, until > Date(), !force { return }
+        if isOTAWorking || isSending || isDeepSeekRunning { return }
+        let enabled = enabledAutomationRules()
+        guard var decision = automationEngine.evaluate(performance: performance, context: macContext, device: deviceStatus, enabledRules: enabled) else { return }
+        if force && enabled.isEmpty { return }
+        if force, decision.reason.isEmpty { decision.reason = "manual evaluation" }
+        guard let preset = ScenePresetLibrary.presets.first(where: { $0.id == decision.rule.scene }) else { return }
+        await sendScenePreset(preset)
+        displayEvents.insert(.init(rule: decision.rule.title, scene: decision.rule.scene, reason: decision.reason), at: 0)
+        displayEvents = Array(displayEvents.prefix(40))
+    }
+
+    private func enabledAutomationRules() -> Set<String> {
+        var rules = Set<String>()
+        if automationCodingEnabled { rules.insert("coding") }
+        if automationMusicEnabled { rules.insert("music") }
+        if automationCalendarEnabled { rules.insert("calendar") }
+        if automationNightEnabled { rules.insert("night") }
+        if automationNetworkEnabled { rules.insert("network") }
+        return rules
     }
 
     func queryOTAStatus() async {

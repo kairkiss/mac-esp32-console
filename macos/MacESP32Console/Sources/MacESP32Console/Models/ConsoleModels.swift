@@ -5,6 +5,7 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
     case screen
     case deepseek
     case performance
+    case automation
     case device
     case diagnostics
 
@@ -15,6 +16,7 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
         case .screen: return "屏幕显示"
         case .deepseek: return "DeepSeek 对话"
         case .performance: return "Mac 状态"
+        case .automation: return "自动场景"
         case .device: return "设备与配网"
         case .diagnostics: return "诊断与向导"
         }
@@ -25,6 +27,7 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
         case .screen: return "输入文字并显示到 OLED"
         case .deepseek: return "短句回复，流式上屏"
         case .performance: return "CPU、内存、温度、存储"
+        case .automation: return "上下文触发 OLED 场景"
         case .device: return "唤醒、重启、Wi-Fi/MQTT"
         case .diagnostics: return "系统检查、首次配置"
         }
@@ -35,6 +38,7 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
         case .screen: return "display"
         case .deepseek: return "sparkles"
         case .performance: return "gauge.with.dots.needle.67percent"
+        case .automation: return "wand.and.stars"
         case .device: return "wifi.router"
         case .diagnostics: return "stethoscope"
         }

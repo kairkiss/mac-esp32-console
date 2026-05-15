@@ -22,7 +22,12 @@ struct NowPlayingProvider {
               tell application "\(appName)"
                 try
                   if player state is playing then
-                    return name of current track & "|||SEP|||" & artist of current track
+                    set tName to name of current track
+                    set tArtist to artist of current track
+                    set tAlbum to album of current track
+                    set pos to player position
+                    set dur to duration of current track
+                    return tName & "|||SEP|||" & tArtist & "|||SEP|||" & tAlbum & "|||SEP|||" & (pos as string) & "|||SEP|||" & (dur as string)
                   end if
                 end try
               end tell
@@ -32,8 +37,11 @@ struct NowPlayingProvider {
             var error: NSDictionary?
             let value = NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue ?? ""
             let parts = value.components(separatedBy: "|||SEP|||")
-            guard parts.count >= 2, !parts[0].isEmpty else { return nil }
-            return NowPlayingSnapshot(title: parts[0], artist: parts[1], progress: 0.35)
+            guard parts.count >= 5, !parts[0].isEmpty else { return nil }
+            let position = Double(parts[3]) ?? 0
+            let duration = Double(parts[4]) ?? 0
+            let progress = duration > 0 ? max(0, min(1, position / duration)) : nil
+            return NowPlayingSnapshot(title: parts[0], artist: parts[1], album: parts[2].isEmpty ? nil : parts[2], isPlaying: true, sourceApp: appName, progress: progress)
         }.value
     }
 }

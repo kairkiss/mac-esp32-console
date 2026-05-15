@@ -3,12 +3,13 @@ import Foundation
 
 struct WindowContextProvider {
     func snapshot() async -> MacContextSnapshot {
-        async let window = foregroundWindowTitle()
+        async let window = foregroundWindow()
         let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown"
-        return MacContextSnapshot(app: app, windowTitle: await window, nowPlaying: nil, nextEvent: nil, updatedAt: Date())
+        let result = await window
+        return MacContextSnapshot(app: app, windowTitle: result.title, permissionWarning: result.warning, source: "NSWorkspace/System Events", nowPlaying: nil, nextEvent: nil, updatedAt: Date())
     }
 
-    private func foregroundWindowTitle() async -> String {
+    private func foregroundWindow() async -> (title: String, warning: String?) {
         await Task.detached {
             let script = """
             tell application "System Events"
@@ -23,7 +24,10 @@ struct WindowContextProvider {
             var error: NSDictionary?
             let appleScript = NSAppleScript(source: script)
             let result = appleScript?.executeAndReturnError(&error).stringValue ?? ""
-            return result
+            if let error {
+                return ("", "窗口标题权限受限：\(error)")
+            }
+            return (result, nil)
         }.value
     }
 }

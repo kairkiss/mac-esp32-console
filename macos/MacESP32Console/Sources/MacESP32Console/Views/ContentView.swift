@@ -74,6 +74,8 @@ struct DetailShellView: View {
                         DeepSeekPanel(store: store)
                     case .performance:
                         PerformancePanel(store: store)
+                    case .automation:
+                        DisplayAutomationPanel(store: store)
                     case .device:
                         DevicePanel(store: store)
                     case .diagnostics:
@@ -187,6 +189,33 @@ private struct DiagnosticsPanel: View {
                 }
             }
 
+            GlassPanel {
+                VStack(alignment: .leading, spacing: 12) {
+                    PanelTitle("Mac 生态上下文", systemImage: "sparkles.rectangle.stack")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 10)], spacing: 10) {
+                        DeviceFact(title: "当前 App", value: store.macContext.app)
+                        DeviceFact(title: "窗口标题", value: store.macContext.windowTitle.isEmpty ? "--" : store.macContext.windowTitle)
+                        DeviceFact(title: "Now Playing", value: store.macContext.nowPlaying.map { "\($0.title) - \($0.artist)" } ?? "--")
+                        DeviceFact(title: "下一日程", value: store.macContext.nextEvent.map { "\($0.title) \($0.time)" } ?? "--")
+                        DeviceFact(title: "权限状态", value: store.macContext.permissionWarning ?? store.macContext.nextEvent?.permissionWarning ?? "ok")
+                    }
+                    HStack {
+                        Button("显示 App 卡片") {
+                            Task { await store.showAppContextCard() }
+                        }
+                        .buttonStyle(.bordered)
+                        Button("显示音乐") {
+                            Task { await store.showMusicCard() }
+                        }
+                        .buttonStyle(.bordered)
+                        Button("显示日程") {
+                            Task { await store.showCalendarCard() }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+
             LogPanel(logs: store.logs)
         }
         .task {
@@ -198,6 +227,78 @@ private struct DiagnosticsPanel: View {
 
     private var diagnosticReady: Bool {
         !store.diagnosticReport.items.isEmpty
+    }
+}
+
+private struct DisplayAutomationPanel: View {
+    @ObservedObject var store: ConsoleStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            GlassPanel {
+                VStack(alignment: .leading, spacing: 14) {
+                    PanelTitle("自动场景调度器", systemImage: "wand.and.stars")
+                    Toggle("启用自动场景", isOn: $store.displayAutomationEnabled)
+                        .toggleStyle(.switch)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 10) {
+                        Toggle("编程场景", isOn: $store.automationCodingEnabled)
+                        Toggle("音乐场景", isOn: $store.automationMusicEnabled)
+                        Toggle("日程提醒", isOn: $store.automationCalendarEnabled)
+                        Toggle("夜间/梦核", isOn: $store.automationNightEnabled)
+                        Toggle("网络异常提醒", isOn: $store.automationNetworkEnabled)
+                    }
+                    .toggleStyle(.checkbox)
+
+                    HStack {
+                        Button {
+                            Task { await store.evaluateDisplayAutomationNow() }
+                        } label: {
+                            Label("立即评估一次", systemImage: "play.circle")
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        Button {
+                            store.pauseDisplayAutomation30Minutes()
+                        } label: {
+                            Label("暂停 30 分钟", systemImage: "pause.circle")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    Text("优先级：alert > ota > manual > calendar > coding/music > ambient。自动场景不会在 OTA、DeepSeek 或手动发送时抢屏。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            GlassPanel {
+                VStack(alignment: .leading, spacing: 12) {
+                    PanelTitle("Display Event Timeline", systemImage: "timeline.selection")
+                    ForEach(store.displayEvents) { event in
+                        HStack {
+                            Text(event.date.formatted(date: .omitted, time: .standard))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 72, alignment: .leading)
+                            Text(event.rule)
+                                .font(.caption.weight(.semibold))
+                                .frame(width: 92, alignment: .leading)
+                            Text(event.scene.rawValue)
+                                .font(.caption.monospaced())
+                                .frame(width: 100, alignment: .leading)
+                            Text(event.reason)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    if store.displayEvents.isEmpty {
+                        Text("暂无触发记录")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -937,6 +1038,15 @@ private struct TestWidgetsPanel: View {
                     Label("发送 Mac 状态 Dashboard", systemImage: "gauge.with.dots.needle.67percent")
                 }
                 .buttonStyle(.borderedProminent)
+                HStack {
+                    Button("App 卡片") { Task { await store.showAppContextCard() } }
+                    Button("音乐卡片") { Task { await store.showMusicCard() } }
+                    Button("日程卡片") { Task { await store.showCalendarCard() } }
+                    Button("Build 测试") {
+                        store.bitmap = OLEDWidgetRenderer.renderBuildStatus(status: "running", project: "MacESP32", progress: 0.58)
+                    }
+                }
+                .buttonStyle(.bordered)
             }
         }
     }
