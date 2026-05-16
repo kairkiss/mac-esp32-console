@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/macos/MacESP32Console"
-RAW_VERSION="${1:-7.0.0-alpha2}"
+RAW_VERSION="${1:-7.0.0-beta1}"
 VERSION="${RAW_VERSION#v}"
 VERSION_LABEL="v${VERSION}"
 shift || true
@@ -47,8 +47,8 @@ require_contains() {
 require_contains "$ROOT/README.md" 'Current version: `'"$VERSION_LABEL"'`' "README Current version"
 require_contains "$ROOT/esp32/bkb_desk_pet_v6_lite/bkb_desk_pet_v6_lite.ino" 'FW_VERSION = "'"$VERSION_LABEL"'"' "ESP32 FW_VERSION"
 require_contains "$PROJECT/script/build_and_run.sh" 'APP_VERSION="${APP_VERSION:-'"$VERSION_LABEL"'}"' "build_and_run Info.plist version source"
-if [[ ! -f "$ROOT/docs/V7_0_ALPHA2_PLAN.md" ]]; then
-  warn "docs/V7_0_ALPHA2_PLAN.md is missing"
+if [[ ! -f "$ROOT/docs/V7_0_BETA1_PLAN.md" ]]; then
+  warn "docs/V7_0_BETA1_PLAN.md is missing"
 fi
 if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
   warn "git working tree is not clean"
@@ -107,7 +107,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$VERSION_LABEL</string>
   <key>CFBundleVersion</key>
-  <string>7002</string>
+  <string>7100</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSCalendarsUsageDescription</key>
@@ -134,12 +134,13 @@ Git commit: ${SHA}
 
 ## Highlights
 
-- Automatic Display Automation rules for coding, music, calendar, night/dreamcore and network alerts.
-- Apple Context cards for current app/window, Now Playing and next calendar event.
-- OTA multipart upload with optional token enforcement and security status reporting.
-- Setup AP lifecycle controls with timeout and explicit open/close commands.
-- Safer Telegram authorization defaults.
-- Display Event Timeline for recent scene triggers.
+- Humanized Companion product mode with a new Home surface.
+- Smart Orchestrator for Mac context, device state, quiet hours and user commands.
+- Display Timeline and companion decisions with human-readable reasons.
+- Mood Engine expression state with energy, attention, stress, accessory and motion.
+- Telegram command router for mode, scene, quiet, auto and OTA status commands.
+- Unified Shortcuts endpoint through Node-RED.
+- Enhanced diagnostic export with companion timeline and state.
 
 ## Known Limits
 

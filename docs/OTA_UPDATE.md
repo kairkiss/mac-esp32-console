@@ -1,6 +1,6 @@
 # ESP32 OTA Update
 
-v7.0.0-alpha2 adds multipart OTA upload and a simple OTA token.
+v7.0.0-beta1 keeps the alpha2 multipart OTA upload and simple OTA token, and integrates OTA into the companion priority system.
 
 ## Endpoints
 
@@ -17,7 +17,7 @@ POST /ota/upload
 {
   "ok": true,
   "fw": "v6.4-control-center",
-  "fw_version": "v7.0.0-alpha1",
+  "fw_version": "v7.0.0-beta1",
   "free_heap": 123456,
   "sketch_size": 900000,
   "free_sketch_space": 1200000,
@@ -59,4 +59,4 @@ If `/ota/status` reports unsupported or `free_sketch_space` is smaller than the 
 
 ## Future Work
 
-Future releases can add token enforcement, signed firmware, dual-partition rollback, and update history.
+Future releases can add signed firmware, dual-partition rollback, and update history.

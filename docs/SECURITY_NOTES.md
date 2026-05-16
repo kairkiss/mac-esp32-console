@@ -6,7 +6,7 @@ Do not commit Wi-Fi passwords, Telegram tokens, DeepSeek keys or OTA tokens. The
 
 ## OTA
 
-v7.0.0-alpha2 supports an `X-OTA-Token` shared secret.
+v7.0.0-beta1 supports an `X-OTA-Token` shared secret.
 
 - If no token is configured, `/ota/status` reports `security_level=open_lan_alpha`.
 - If a token is configured, `/ota/status` reports `security_level=token_required`.
@@ -22,3 +22,7 @@ The setup hotspot should not stay open during normal Wi-Fi/MQTT operation. It op
 ## Telegram
 
 The Telegram bridge is deny-by-default when no chat allow-list is configured. The bot replies with the sender chat_id so the user can copy it into the app. A separate testing toggle can allow all chats temporarily.
+
+## Shortcuts
+
+`/mac-esp32/shortcut` is a local endpoint intended for trusted local Shortcuts. It can wake/sleep the OLED and send simple text. Rich scenes should be rendered by the Mac app.

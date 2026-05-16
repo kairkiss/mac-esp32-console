@@ -1,6 +1,6 @@
 # Mac Ecosystem Display
 
-v7.0.0-alpha2 moves the OLED from manual-only scene presets toward Mac-aware automation.
+v7.0.0-beta1 moves the OLED from manual-only scene presets toward a humanized Mac companion.
 
 ## Display Model
 
@@ -28,6 +28,10 @@ First-stage presets:
 - `network_error`
 - `dashboard`
 
+## Smart Orchestrator
+
+Beta1 adds `CompanionOrchestrator`, which evaluates Mac performance, Mac context, ESP32 state, OTA state, quiet hours and user actions. It produces explainable decisions with reasons and records them in the companion timeline.
+
 ## Display Automation
 
 The macOS app now evaluates automation rules every few seconds:
@@ -38,7 +42,7 @@ The macOS app now evaluates automation rules every few seconds:
 - Night/dreamcore: after 23:00 while active, the app can send a quiet ambient scene every 20 minutes.
 - Network error: non-`ok` device network reasons can trigger a network error scene if the ESP32 is reachable.
 
-Priority order is: alert > ota > manual > calendar > coding/music > ambient.
+Priority order is: OTA/network alert > manual > calendar/meeting > coding/music > ambient.
 
 Each preset has an id, title, mood hint, duration, priority, source, render strategy, and preview string.
 

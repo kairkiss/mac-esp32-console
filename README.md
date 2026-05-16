@@ -23,7 +23,7 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 中文简介：这是一个本地优先的 Mac 桌面状态屏 / ESP32 桌宠项目。Mac 负责采集状态和处理高级逻辑，Node-RED 负责状态编排与 HTTP API，MQTT 负责通信，ESP32 负责本地表情引擎、OLED 渲染、设备状态与 failsafe。
 
-Current version: `v7.0.0-alpha2`
+Current version: `v7.0.0-beta1`
 
 ---
 
@@ -77,19 +77,24 @@ The app includes an in-app diagnostics page and a terminal doctor script:
 
 It checks Mosquitto, Node-RED, Hammerspoon, Mac telemetry script, console endpoints, ESP32 status and local network IP candidates.
 
-### v7.0.0-alpha2 additions
+### v7.0.0-beta1 additions
 
-- Automatic scene scheduler driven by Mac context, device health, quiet hours and cooldowns.
-- Apple Context improvements for current window, Now Playing, calendar permission/status and Shortcuts workflows.
-- OTA multipart upload, OTA token support and clearer OTA security state.
-- Setup AP lifecycle controls so the configuration hotspot is not kept open during normal operation.
-- Safer Telegram authorization defaults with an explicit test mode.
-- Display Event Timeline for recent automatic/manual scene sends.
+- Product Mode / 人性化产品模式，把工具面板组织成桌面机器人首页。
+- Smart Orchestrator / 智能调度器，统一 Mac 状态、Apple Context、设备状态、Telegram、Shortcuts、OTA 和 quiet hours。
+- Display Timeline / 屏幕事件时间线，让自动行为能解释“为什么显示”。
+- Mood Engine / 情绪引擎，在 App 层输出 energy、attention、stress、accessory 和 motion。
+- Mac Context 自动联动：编程、音乐、日程、夜间、网络异常场景自动切换。
+- Telegram / Shortcuts 统一命令层。
+- Quiet Hours / 夜间安静策略，减少自动打扰。
+- Human-readable error states / 人类可读错误状态。
+- Companion Home / 产品化首页。
 
 See:
 
 ```text
-docs/V7_0_ALPHA2_PLAN.md
+docs/V7_0_BETA1_PLAN.md
+docs/PRODUCT_BEHAVIOR.md
+docs/HUMANIZED_COMPANION.md
 docs/OTA_UPDATE.md
 docs/MAC_ECOSYSTEM_DISPLAY.md
 docs/SHORTCUTS_INTEGRATION.md

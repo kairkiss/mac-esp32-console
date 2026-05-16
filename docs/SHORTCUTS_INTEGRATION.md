@@ -2,6 +2,49 @@
 
 Apple Shortcuts can call the local Node-RED HTTP endpoints to control the OLED.
 
+## Unified Shortcut Endpoint
+
+Beta1 adds one simple endpoint for Shortcuts:
+
+```text
+POST http://127.0.0.1:1880/mac-esp32/shortcut
+Content-Type: application/json
+```
+
+Supported simple actions:
+
+```json
+{ "action": "wake", "source": "shortcuts" }
+```
+
+```json
+{ "action": "screen_off", "source": "shortcuts" }
+```
+
+```json
+{ "action": "text", "text": "你好", "source": "shortcuts" }
+```
+
+```json
+{ "action": "status", "source": "shortcuts" }
+```
+
+```json
+{ "action": "mode", "mode": "focus", "source": "shortcuts" }
+```
+
+Complex scene actions can return:
+
+```json
+{
+  "ok": false,
+  "needs_app": true,
+  "message": "This scene is rendered by Mac app DisplayKit"
+}
+```
+
+This is intentional: Node-RED does not render rich 128x64 bitmap scenes. The Mac app owns DisplayKit rendering.
+
 ## Display Text
 
 In Shortcuts, add `Get Contents of URL`:
@@ -58,19 +101,19 @@ Body:
 
 ## Display Mac Dashboard
 
-Use the scene endpoint:
+Use the unified endpoint first:
 
 ```text
-POST http://127.0.0.1:1880/mac-esp32/console/preset
+POST http://127.0.0.1:1880/mac-esp32/shortcut
 ```
 
 Body:
 
 ```json
-{ "preset": "dashboard" }
+{ "action": "scene", "scene": "dashboard", "source": "shortcuts" }
 ```
 
-If your Node-RED flow does not yet expose `/preset`, use the App's Mac 状态 Dashboard button.
+If the response says `needs_app=true`, use the App's Mac 状态 Dashboard button or keep the app running for DisplayKit rendering.
 
 ## Trigger Scene
 
@@ -88,6 +131,10 @@ POST http://127.0.0.1:1880/bkb/console/scene
 - “让小屏幕睡觉”
 - “显示电脑状态”
 - “打开桌面机器人”
+
+## Open the App
+
+Shortcuts can open the app by using the macOS “Open App” action and selecting `Mac-esp32控制台`.
 
 ## Repair Connection
 
