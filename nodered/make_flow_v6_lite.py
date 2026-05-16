@@ -247,6 +247,9 @@ if (msg.req && routeIs("/bkb/console/device", "/mac-esp32/console/device")) {
   if (!action) return [null, null, httpJson({ ok: false, error: "missing action" }, 400)];
   const cmd = { v: 1, action, source: "console" };
   if (payload.timeout_ms) cmd.timeout_ms = clamp(payload.timeout_ms, 1000, 3600000);
+  if (payload.mode) cmd.mode = String(payload.mode).substring(0, 32);
+  if (payload.mood) cmd.mood = String(payload.mood).substring(0, 32);
+  if (payload.source) cmd.source = String(payload.source).substring(0, 32);
   node.status({ fill: "green", shape: "dot", text: `device ${action}` });
   return [[mqtt("bkb/desk1/cmd/device", cmd, false)], null, httpJson({ ok: true })];
 }
@@ -258,6 +261,41 @@ if (msg.req && routeIs("/bkb/console/ota", "/mac-esp32/console/ota")) {
   const cmd = { v: 1, action, token, source: "console" };
   node.status({ fill: "yellow", shape: "ring", text: "ota token update" });
   return [[mqtt("bkb/desk1/cmd/ota", cmd, false)], null, httpJson({ ok: true })];
+}
+
+if (msg.req && reqUrl === "/mac-esp32/shortcut") {
+  const action = String(payload.action || payload.command || "");
+  const source = String(payload.source || "shortcuts").substring(0, 32);
+  if (!action) return [null, null, httpJson({ ok: false, error: "missing action" }, 400)];
+  if (action === "wake") {
+    return [[mqtt("bkb/desk1/cmd/device", { v: 1, action: "wake", source }, false)], null, httpJson({ ok: true, message: "OLED wake command sent" })];
+  }
+  if (action === "screen_off") {
+    return [[mqtt("bkb/desk1/cmd/device", { v: 1, action: "screen_off", source }, false)], null, httpJson({ ok: true, message: "OLED screen_off command sent" })];
+  }
+  if (action === "repair") {
+    return [null, null, httpJson({ ok: false, needs_app: true, message: "Repair is handled by Mac app diagnostics" }, 202)];
+  }
+  if (action === "status") {
+    const petState = flow.get("bkb_v6_pet_state") || {};
+    const macState = flow.get("bkb_v6_last_state") || {};
+    return [null, null, httpJson({ ok: true, pet_state: petState, mac_state: macState })];
+  }
+  if (action === "text") {
+    const text = String(payload.text || "").substring(0, 240);
+    if (!text) return [null, null, httpJson({ ok: false, error: "missing text" }, 400)];
+    return [[mqtt("bkb/desk1/cmd/text", { v: 1, text, style: "bubble", duration_ms: 6000, source }, false)], null, httpJson({ ok: true })];
+  }
+  if (action === "scene") {
+    const scene = String(payload.scene || "");
+    if (!scene) return [null, null, httpJson({ ok: false, error: "missing scene" }, 400)];
+    return [null, null, httpJson({ ok: false, needs_app: true, message: "This scene is rendered by Mac app DisplayKit", scene }, 202)];
+  }
+  if (action === "mode") {
+    const mode = String(payload.mode || "normal").substring(0, 32);
+    return [[mqtt("bkb/desk1/cmd/device", { v: 1, action: "mode_hint", mode, source }, false)], null, httpJson({ ok: true, mode })];
+  }
+  return [null, null, httpJson({ ok: false, error: "unknown action" }, 400)];
 }
 
 if (msg.req && routeIs("/bkb/console/netconfig", "/mac-esp32/console/netconfig")) {
@@ -580,6 +618,19 @@ flow = [
         "swaggerDoc": "",
         "x": 190,
         "y": 555,
+        "wires": [["bkb_controller_v6_lite"]]
+    },
+    {
+        "id": "mac_esp32_shortcut_in_v7_beta1",
+        "type": "http in",
+        "z": "bkb_tab_v6_lite",
+        "name": "Mac-esp32 Shortcut command",
+        "url": "/mac-esp32/shortcut",
+        "method": "post",
+        "upload": False,
+        "swaggerDoc": "",
+        "x": 190,
+        "y": 565,
         "wires": [["bkb_controller_v6_lite"]]
     },
     {
