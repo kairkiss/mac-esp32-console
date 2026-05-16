@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 
 enum ConsoleSection: String, CaseIterable, Identifiable {
+    case home
     case screen
     case deepseek
     case performance
@@ -13,6 +14,7 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .home: return "首页"
         case .screen: return "屏幕显示"
         case .deepseek: return "DeepSeek 对话"
         case .performance: return "Mac 状态"
@@ -24,6 +26,7 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
+        case .home: return "桌面机器人总览"
         case .screen: return "输入文字并显示到 OLED"
         case .deepseek: return "短句回复，流式上屏"
         case .performance: return "CPU、内存、温度、存储"
@@ -35,6 +38,7 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
+        case .home: return "robot"
         case .screen: return "display"
         case .deepseek: return "sparkles"
         case .performance: return "gauge.with.dots.needle.67percent"
@@ -50,6 +54,7 @@ enum DisplayQueueSource: String, Codable {
     case deepseek
     case telegram
     case performance
+    case shortcuts
 
     var label: String {
         switch self {
@@ -57,6 +62,7 @@ enum DisplayQueueSource: String, Codable {
         case .deepseek: return "DeepSeek"
         case .telegram: return "Telegram"
         case .performance: return "Mac 状态"
+        case .shortcuts: return "Shortcuts"
         }
     }
 }
@@ -115,6 +121,10 @@ struct DeviceStatusSnapshot {
     var screenOn: String { petState["screen_on"] ?? "--" }
     var fanPct: String { petState["fan_pct"] ?? "--" }
     var reason: String { petState["mood_reason"] ?? "--" }
+    var companionMode: String { petState["companion_mode"] ?? "--" }
+    var expressionMood: String { petState["expression_mood"] ?? "--" }
+    var displaySource: String { petState["display_source"] ?? "--" }
+    var lastCommandSource: String { petState["last_command_source"] ?? "--" }
 }
 
 struct OTAStatusSnapshot: Decodable {
@@ -254,11 +264,22 @@ struct DeviceCommand: Encodable {
     let v: Int
     let action: String
     var timeoutMs: Int? = nil
+    var mode: String? = nil
+    var mood: String? = nil
+    var source: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case v, action
+        case v, action, mode, mood, source
         case timeoutMs = "timeout_ms"
     }
+}
+
+struct ShortcutCommand: Decodable {
+    var action: String
+    var scene: String?
+    var mode: String?
+    var text: String?
+    var source: String?
 }
 
 struct OTAConfigCommand: Encodable {

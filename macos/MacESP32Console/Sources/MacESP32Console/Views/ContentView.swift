@@ -44,7 +44,7 @@ struct SidebarView: View {
                         .tag(item)
                     }
                 } header: {
-                    Text("Console")
+                    Text("桌面机器人")
                 }
             }
             .listStyle(.sidebar)
@@ -68,6 +68,8 @@ struct DetailShellView: View {
                     HeaderView(section: store.selection)
 
                     switch store.selection {
+                    case .home:
+                        CompanionHomePanel(store: store)
                     case .screen:
                         ScreenComposerPanel(store: store)
                     case .deepseek:
@@ -85,6 +87,233 @@ struct DetailShellView: View {
                 .padding(24)
                 .frame(maxWidth: 980, alignment: .topLeading)
             }
+        }
+    }
+}
+
+private struct CompanionHomePanel: View {
+    @ObservedObject var store: ConsoleStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 18) {
+                GlassPanel {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("桌面机器人")
+                                    .font(.system(size: 34, weight: .semibold, design: .rounded))
+                                Text(store.companionState.mode.subtitle)
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "robot")
+                                .font(.system(size: 34, weight: .semibold))
+                                .symbolRenderingMode(.hierarchical)
+                                .foregroundStyle(.blue)
+                                .frame(width: 58, height: 58)
+                                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                        }
+
+                        HStack(spacing: 12) {
+                            HomeStatusTile(title: "当前模式", value: store.companionState.mode.title, image: "switch.2")
+                            HomeStatusTile(title: "心情", value: store.companionState.expression.mood, image: "face.smiling")
+                            HomeStatusTile(title: "OLED", value: store.deviceStatus.scene, image: "display")
+                            HomeStatusTile(title: "设备", value: store.deviceStatus.online ? "在线" : "离线", image: "dot.radiowaves.left.and.right")
+                        }
+
+                        ExpressionMeterView(expression: store.companionState.expression)
+                    }
+                }
+
+                VStack(spacing: 18) {
+                    PreviewCanvasView(image: store.bitmap.previewImage)
+                    GlassPanel {
+                        VStack(alignment: .leading, spacing: 10) {
+                            PanelTitle("最近决策", systemImage: "brain.head.profile")
+                            Text(store.companionState.lastDecisionTitle)
+                                .font(.title3.weight(.semibold))
+                            Text(store.companionState.lastDecisionReason)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(3)
+                            if !store.companionState.lastError.isEmpty {
+                                Text(store.companionState.lastError)
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                }
+                .frame(width: 330)
+            }
+
+            GlassPanel {
+                VStack(alignment: .leading, spacing: 14) {
+                    PanelTitle("快捷操作", systemImage: "bolt")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                        HomeActionButton(title: "唤醒 OLED", image: "sun.max") { Task { await store.wakeDevice() } }
+                        HomeActionButton(title: "熄屏", image: "moon") { Task { await store.screenOffDevice() } }
+                        HomeActionButton(title: "进入专注", image: "scope") { Task { await store.setCompanionMode(.focus) } }
+                        HomeActionButton(title: "夜间模式", image: "sparkle.magnifyingglass") { Task { await store.setCompanionMode(.night) } }
+                        HomeActionButton(title: "显示 Mac 状态", image: "gauge.with.dots.needle.67percent") { Task { await store.showPerformanceOnOLED() } }
+                        HomeActionButton(title: "一键修复", image: "wrench.and.screwdriver") { Task { await store.repairConnection() } }
+                        HomeActionButton(title: "暂停 30 分钟", image: "pause.circle") { store.pauseDisplayAutomation30Minutes() }
+                        HomeActionButton(title: "恢复自动", image: "wand.and.stars") { store.setDisplayAutomation(true) }
+                    }
+                }
+            }
+
+            HStack(alignment: .top, spacing: 18) {
+                GlassPanel {
+                    VStack(alignment: .leading, spacing: 12) {
+                        PanelTitle("Mac 生态", systemImage: "macbook.and.iphone")
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 10)], spacing: 10) {
+                            DeviceFact(title: "当前 App", value: store.macContext.app)
+                            DeviceFact(title: "窗口", value: store.macContext.windowTitle.isEmpty ? "--" : store.macContext.windowTitle)
+                            DeviceFact(title: "音乐", value: store.macContext.nowPlaying.map { "\($0.title) - \($0.artist)" } ?? "--")
+                            DeviceFact(title: "日程", value: store.macContext.nextEvent.map { "\($0.title) \($0.time)" } ?? "--")
+                        }
+                    }
+                }
+
+                GlassPanel {
+                    VStack(alignment: .leading, spacing: 12) {
+                        PanelTitle("最近事件", systemImage: "timeline.selection")
+                        CompanionTimelineList(events: Array(store.companionTimeline.prefix(5)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct HomeStatusTile: View {
+    let title: String
+    let value: String
+    let image: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: image)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value.isEmpty ? "--" : value)
+                .font(.system(.title3, design: .rounded).weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+private struct ExpressionMeterView: View {
+    let expression: ExpressionState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("Expression", systemImage: "waveform.path.ecg")
+                    .font(.headline)
+                Spacer()
+                Text("\(expression.accessory) · \(expression.motion)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            meter("Energy", expression.energy, .blue)
+            meter("Attention", expression.attention, .green)
+            meter("Stress", expression.stress, .orange)
+            Text(expression.reason)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+    }
+
+    private func meter(_ title: String, _ value: Int, _ color: Color) -> some View {
+        HStack {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 72, alignment: .leading)
+            ProgressView(value: Double(value), total: 100)
+                .tint(color)
+            Text("\(value)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .trailing)
+        }
+    }
+}
+
+private struct HomeActionButton: View {
+    let title: String
+    let image: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: image)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+    }
+}
+
+private struct CompanionTimelineList: View {
+    let events: [CompanionTimelineEvent]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            if events.isEmpty {
+                Text("暂无事件")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(events) { event in
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: icon(for: event.severity))
+                            .foregroundStyle(color(for: event.severity))
+                            .frame(width: 18)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(event.title)
+                                    .font(.caption.weight(.semibold))
+                                Spacer()
+                                Text(event.date.formatted(date: .omitted, time: .shortened))
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Text(event.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func icon(for severity: CompanionSeverity) -> String {
+        switch severity {
+        case .info: return "circle"
+        case .success: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .error: return "xmark.octagon.fill"
+        }
+    }
+
+    private func color(for severity: CompanionSeverity) -> Color {
+        switch severity {
+        case .info: return .secondary
+        case .success: return .green
+        case .warning: return .orange
+        case .error: return .red
         }
     }
 }
@@ -186,6 +415,13 @@ private struct DiagnosticsPanel: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(store.isRepairingConnection)
+                }
+            }
+
+            GlassPanel {
+                VStack(alignment: .leading, spacing: 12) {
+                    PanelTitle("Companion Timeline", systemImage: "timeline.selection")
+                    CompanionTimelineList(events: store.companionTimeline)
                 }
             }
 

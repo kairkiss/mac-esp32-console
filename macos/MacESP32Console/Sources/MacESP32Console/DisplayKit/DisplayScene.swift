@@ -49,4 +49,8 @@ enum ScenePresetLibrary {
         .init(id: .networkError, title: "网络错误测试", mood: "confused", durationMs: 7000, priority: 60, source: "scene_center", renderStrategy: .bitmap, preview: "Network error widget"),
         .init(id: .dashboard, title: "Mac 状态 Dashboard", mood: "focus", durationMs: 7000, priority: 35, source: "scene_center", renderStrategy: .bitmap, preview: "CPU MEM TEMP FAN")
     ]
+
+    static func preset(for id: DisplaySceneID) -> DisplayScenePreset {
+        presets.first { $0.id == id } ?? presets[0]
+    }
 }

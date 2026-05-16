@@ -7,7 +7,13 @@ struct DiagnosticExportService {
         diagnosticReport: DiagnosticReport,
         appLogs: [String],
         telegramLogs: [TelegramLogEntry],
-        performance: MacPerformanceSnapshot
+        performance: MacPerformanceSnapshot,
+        macContext: MacContextSnapshot,
+        companionState: CompanionState,
+        companionTimeline: [CompanionTimelineEvent],
+        displayEvents: [DisplayEventTimelineEntry],
+        otaStatus: OTAStatusSnapshot,
+        automationRules: [[String: Any]]
     ) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -18,12 +24,26 @@ struct DiagnosticExportService {
         try writeJSON(deviceStatus.dictionary, to: folder.appendingPathComponent("device_status.json"))
         try writeJSON(diagnosticReport.dictionary, to: folder.appendingPathComponent("diagnostic_report.json"))
         try writeJSON(performance.dictionary, to: folder.appendingPathComponent("mac_performance.json"))
+        try writeJSON(macContext.dictionary, to: folder.appendingPathComponent("mac_context.json"))
+        try writeJSON(companionState.dictionary, to: folder.appendingPathComponent("companion_state.json"))
+        try writeJSON(["events": companionTimeline.map(\.dictionary)], to: folder.appendingPathComponent("timeline.json"))
+        try writeJSON(["events": displayEvents.map(\.dictionary)], to: folder.appendingPathComponent("display_timeline.json"))
+        try writeJSON(otaStatus.dictionary, to: folder.appendingPathComponent("ota_status.json"))
+        try writeJSON(["rules": automationRules], to: folder.appendingPathComponent("automation_rules.json"))
         try appLogs.joined(separator: "\n").write(to: folder.appendingPathComponent("app_logs.txt"), atomically: true, encoding: .utf8)
         try telegramLogs.map(\.text).joined(separator: "\n").write(to: folder.appendingPathComponent("telegram_logs.txt"), atomically: true, encoding: .utf8)
         try """
         Mac-ESP32 Console diagnostics export
 
         Generated: \(Date())
+        App version: v7.0.0-beta1
+        Firmware: \(deviceStatus.firmware)
+        Device IP: \(deviceStatus.ip)
+        Network reason: \(deviceStatus.networkReason)
+        Current mode: \(companionState.mode.title)
+        Current scene: \(deviceStatus.scene)
+        Recent error: \(companionState.lastError.isEmpty ? "none" : companionState.lastError)
+
         This package contains local status snapshots only. Secrets are not exported.
         """.write(to: folder.appendingPathComponent("readme.txt"), atomically: true, encoding: .utf8)
 
@@ -34,6 +54,117 @@ struct DiagnosticExportService {
     private func writeJSON(_ value: [String: Any], to url: URL) throws {
         let data = try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: url)
+    }
+}
+
+private extension CompanionTimelineEvent {
+    var dictionary: [String: Any] {
+        [
+            "id": id.uuidString,
+            "date": date.description,
+            "source": source.rawValue,
+            "mode": mode?.rawValue ?? NSNull(),
+            "title": title,
+            "detail": detail,
+            "severity": severity.rawValue
+        ]
+    }
+}
+
+private extension DisplayEventTimelineEntry {
+    var dictionary: [String: Any] {
+        [
+            "id": id.uuidString,
+            "date": date.description,
+            "rule": rule,
+            "scene": scene.rawValue,
+            "reason": reason
+        ]
+    }
+}
+
+private extension CompanionState {
+    var dictionary: [String: Any] {
+        [
+            "mode": mode.rawValue,
+            "mode_title": mode.title,
+            "last_decision_title": lastDecisionTitle,
+            "last_decision_reason": lastDecisionReason,
+            "last_error": lastError,
+            "expression": expression.dictionary
+        ]
+    }
+}
+
+private extension ExpressionState {
+    var dictionary: [String: Any] {
+        [
+            "mood": mood,
+            "energy": energy,
+            "attention": attention,
+            "stress": stress,
+            "social": social,
+            "accessory": accessory,
+            "motion": motion,
+            "reason": reason
+        ]
+    }
+}
+
+private extension MacContextSnapshot {
+    var dictionary: [String: Any] {
+        [
+            "app": app,
+            "window_title": windowTitle,
+            "permission_warning": permissionWarning ?? NSNull(),
+            "source": source,
+            "now_playing": nowPlaying?.dictionary ?? NSNull(),
+            "next_event": nextEvent?.dictionary ?? NSNull()
+        ]
+    }
+}
+
+private extension NowPlayingSnapshot {
+    var dictionary: [String: Any] {
+        [
+            "title": title,
+            "artist": artist,
+            "album": album ?? NSNull(),
+            "is_playing": isPlaying,
+            "source_app": sourceApp,
+            "progress": progress ?? NSNull()
+        ]
+    }
+}
+
+private extension CalendarEventSnapshot {
+    var dictionary: [String: Any] {
+        [
+            "title": title,
+            "time": time,
+            "minutes_left": minutesLeft ?? NSNull(),
+            "calendar_name": calendarName ?? NSNull(),
+            "permission_warning": permissionWarning ?? NSNull()
+        ]
+    }
+}
+
+private extension OTAStatusSnapshot {
+    var dictionary: [String: Any] {
+        [
+            "ok": ok,
+            "fw": fw,
+            "fw_version": fwVersion,
+            "free_heap": freeHeap,
+            "sketch_size": sketchSize,
+            "free_sketch_space": freeSketchSpace,
+            "ota_supported": otaSupported,
+            "token_required": tokenRequired,
+            "security_level": securityLevel,
+            "last_ota_result": lastOTAResult,
+            "last_ota_error": lastOTAError,
+            "reason": reason
+        ]
     }
 }
 

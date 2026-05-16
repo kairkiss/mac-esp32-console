@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    @Published var selection: ConsoleSection = .screen
+    @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
     @Published var text = "你好，卞恺" { didSet { savePreference(text, for: "lastScreenText") } }
@@ -57,7 +57,7 @@ final class ConsoleStore: ObservableObject {
     @Published var otaMessage = "未检查"
     @Published var isOTAWorking = false
     @Published var otaToken = "" { didSet { saveSecret(otaToken, account: "otaToken") } }
-    @Published var displayAutomationEnabled = false { didSet { savePreference(displayAutomationEnabled, for: "displayAutomationEnabled") } }
+    @Published var displayAutomationEnabled = true { didSet { savePreference(displayAutomationEnabled, for: "displayAutomationEnabled") } }
     @Published var automationCodingEnabled = true { didSet { savePreference(automationCodingEnabled, for: "automationCodingEnabled") } }
     @Published var automationMusicEnabled = true { didSet { savePreference(automationMusicEnabled, for: "automationMusicEnabled") } }
     @Published var automationCalendarEnabled = true { didSet { savePreference(automationCalendarEnabled, for: "automationCalendarEnabled") } }
@@ -65,6 +65,9 @@ final class ConsoleStore: ObservableObject {
     @Published var automationNetworkEnabled = true { didSet { savePreference(automationNetworkEnabled, for: "automationNetworkEnabled") } }
     @Published var automationPausedUntil: Date?
     @Published var displayEvents: [DisplayEventTimelineEntry] = []
+    @Published var companionState = CompanionState()
+    @Published var companionTimeline: [CompanionTimelineEvent] = []
+    @Published var manualCompanionMode: CompanionMode?
 
     @Published var logs: [String] = []
 
@@ -75,6 +78,7 @@ final class ConsoleStore: ObservableObject {
     private var isRestoringPreferences = true
     private var isStartingTelegram = false
     private var automationEngine = DisplayAutomationEngine()
+    private var companionOrchestrator = CompanionOrchestrator()
 
     init() {
         let defaults = UserDefaults.standard
@@ -130,7 +134,7 @@ final class ConsoleStore: ObservableObject {
                 await self?.refreshMacContext()
                 await self?.refreshDeviceStatus()
                 await self?.checkMacIPDrift()
-                await self?.evaluateDisplayAutomation()
+                await self?.evaluateCompanionAutomation()
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
@@ -220,6 +224,7 @@ final class ConsoleStore: ObservableObject {
     func clearDisplayQueue() {
         displayQueue.removeAll()
         log("Display queue cleared")
+        recordTimeline(source: .user, mode: companionState.mode, title: "清空显示队列", detail: "用户清空手动显示队列", severity: .info)
     }
 
     func runDiagnostics() async {
@@ -418,7 +423,13 @@ final class ConsoleStore: ObservableObject {
                 diagnosticReport: diagnosticReport,
                 appLogs: logs,
                 telegramLogs: telegramLogs,
-                performance: performance
+                performance: performance,
+                macContext: macContext,
+                companionState: companionState,
+                companionTimeline: companionTimeline,
+                displayEvents: displayEvents,
+                otaStatus: otaStatus,
+                automationRules: automationRuleSummary()
             )
             log("Diagnostic package exported: \(url.path)")
         } catch {
@@ -431,6 +442,17 @@ final class ConsoleStore: ObservableObject {
         enqueueDisplayText(text, style: .bubble, durationMs: 6000, source: .console)
     }
 
+    func setCompanionMode(_ mode: CompanionMode?) async {
+        manualCompanionMode = mode
+        let effective = mode ?? .normal
+        updateCompanionState(mode: effective, reason: mode == nil ? "回到自动日常模式" : "用户手动进入 \(effective.title)")
+        recordTimeline(source: .user, mode: effective, title: "模式切换", detail: companionState.lastDecisionReason, severity: .success)
+        try? await NodeRedClient(baseURL: nodeRedURL).sendModeHint(mode: effective, mood: companionState.expression.mood, source: "app")
+        if let preset = ScenePresetLibrary.presets.first(where: { $0.id == effective.defaultScene }) {
+            await sendScenePreset(preset, source: "companion_mode", reason: companionState.lastDecisionReason)
+        }
+    }
+
     func sendMetricDashboardWidget() async {
         await showPerformanceOnOLED()
     }
@@ -440,6 +462,7 @@ final class ConsoleStore: ObservableObject {
         bitmap = image
         await sendBitmapToOLED(image, durationMs: 7000, source: "mac_context", logPrefix: "App context")
         displayEvents.insert(.init(rule: "manual", scene: .coding, reason: "app context"), at: 0)
+        recordTimeline(source: .user, mode: .coding, title: "显示 App 卡片", detail: macContext.app, severity: .info)
     }
 
     func showMusicCard() async {
@@ -448,6 +471,7 @@ final class ConsoleStore: ObservableObject {
         bitmap = image
         await sendBitmapToOLED(image, durationMs: 7000, source: "mac_context", logPrefix: "Now Playing")
         displayEvents.insert(.init(rule: "manual", scene: .music, reason: playing.title), at: 0)
+        recordTimeline(source: .user, mode: .music, title: "显示音乐卡片", detail: playing.title, severity: .info)
     }
 
     func showCalendarCard() async {
@@ -456,9 +480,14 @@ final class ConsoleStore: ObservableObject {
         bitmap = image
         await sendBitmapToOLED(image, durationMs: 7000, source: "mac_context", logPrefix: "Calendar")
         displayEvents.insert(.init(rule: "manual", scene: .calendar, reason: event.title), at: 0)
+        recordTimeline(source: .user, mode: .calendar, title: "显示日程卡片", detail: event.title, severity: .info)
     }
 
     func sendScenePreset(_ preset: DisplayScenePreset) async {
+        await sendScenePreset(preset, source: "manual", reason: preset.preview)
+    }
+
+    func sendScenePreset(_ preset: DisplayScenePreset, source: String, reason: String) async {
         let image: OLEDBitmap
         switch preset.id {
         case .coding:
@@ -483,32 +512,46 @@ final class ConsoleStore: ObservableObject {
             image = OLEDWidgetRenderer.renderMetricDashboard(cpu: performance.cpuPct, mem: performance.memPct, temp: performance.tempC, fan: deviceStatus.fanPct, app: performance.app)
         }
         bitmap = image
-        await sendBitmapToOLED(image, durationMs: preset.durationMs, source: preset.source, logPrefix: preset.title)
-        displayEvents.insert(.init(rule: "manual", scene: preset.id, reason: preset.preview), at: 0)
+        await sendBitmapToOLED(image, durationMs: preset.durationMs, source: source, logPrefix: preset.title)
+        displayEvents.insert(.init(rule: source, scene: preset.id, reason: reason), at: 0)
         displayEvents = Array(displayEvents.prefix(40))
+        recordTimeline(source: source == "manual" ? .user : .automation, mode: companionState.mode, title: preset.title, detail: reason, severity: .success)
     }
 
     func evaluateDisplayAutomationNow() async {
-        await evaluateDisplayAutomation(force: true)
+        await evaluateCompanionAutomation(force: true)
     }
 
     func pauseDisplayAutomation30Minutes() {
         automationPausedUntil = Date().addingTimeInterval(30 * 60)
         log("Display automation paused for 30 minutes")
+        recordTimeline(source: .user, mode: companionState.mode, title: "暂停自动场景", detail: "30 分钟", severity: .warning)
     }
 
-    private func evaluateDisplayAutomation(force: Bool = false) async {
-        guard displayAutomationEnabled else { return }
-        if let until = automationPausedUntil, until > Date(), !force { return }
-        if isOTAWorking || isSending || isDeepSeekRunning { return }
-        let enabled = enabledAutomationRules()
-        guard var decision = automationEngine.evaluate(performance: performance, context: macContext, device: deviceStatus, enabledRules: enabled) else { return }
-        if force && enabled.isEmpty { return }
-        if force, decision.reason.isEmpty { decision.reason = "manual evaluation" }
-        guard let preset = ScenePresetLibrary.presets.first(where: { $0.id == decision.rule.scene }) else { return }
-        await sendScenePreset(preset)
-        displayEvents.insert(.init(rule: decision.rule.title, scene: decision.rule.scene, reason: decision.reason), at: 0)
-        displayEvents = Array(displayEvents.prefix(40))
+    func setDisplayAutomation(_ enabled: Bool) {
+        displayAutomationEnabled = enabled
+        recordTimeline(source: .user, mode: companionState.mode, title: enabled ? "开启自动场景" : "关闭自动场景", detail: "用户操作", severity: .info)
+    }
+
+    private func evaluateCompanionAutomation(force: Bool = false) async {
+        if let manual = manualCompanionMode, !force {
+            updateCompanionState(mode: manual, reason: "手动模式保持中")
+            return
+        }
+        let policy = CompanionPolicy(
+            autoEnabled: displayAutomationEnabled,
+            pausedUntil: automationPausedUntil,
+            enabledRules: enabledAutomationRules()
+        )
+        let decision = companionOrchestrator.decide(
+            performance: performance,
+            context: macContext,
+            device: deviceStatus,
+            isOTAWorking: isOTAWorking,
+            policy: policy,
+            force: force
+        )
+        await applyCompanionDecision(decision, source: force ? .user : .automation)
     }
 
     private func enabledAutomationRules() -> Set<String> {
@@ -519,6 +562,64 @@ final class ConsoleStore: ObservableObject {
         if automationNightEnabled { rules.insert("night") }
         if automationNetworkEnabled { rules.insert("network") }
         return rules
+    }
+
+    private func applyCompanionDecision(_ decision: CompanionDecision, source: CompanionEventSource) async {
+        switch decision {
+        case .showScene(let preset, let reason, let mode):
+            guard !isSending && !isDeepSeekRunning else {
+                recordTimeline(source: source, mode: mode, title: "自动场景被延后", detail: "手动显示或 AI 正在使用屏幕", severity: .warning)
+                return
+            }
+            updateCompanionState(mode: mode, reason: reason)
+            try? await NodeRedClient(baseURL: nodeRedURL).sendModeHint(mode: mode, mood: companionState.expression.mood, source: source.rawValue)
+            await sendScenePreset(preset, source: source.rawValue, reason: reason)
+        case .setMood(_, let reason, let mode):
+            updateCompanionState(mode: mode, reason: reason)
+            recordTimeline(source: source, mode: mode, title: "情绪更新", detail: reason, severity: .info)
+        case .wakeScreen(let reason, let mode):
+            updateCompanionState(mode: mode, reason: reason)
+            await wakeDevice()
+        case .screenOff(let reason, let mode):
+            updateCompanionState(mode: mode, reason: reason)
+            await screenOffDevice()
+        case .notifyApp(let message):
+            log(message)
+            recordTimeline(source: source, mode: companionState.mode, title: "App 提示", detail: message, severity: .info)
+        case .notifyTelegram(let message):
+            recordTimeline(source: source, mode: companionState.mode, title: "Telegram 回复", detail: message, severity: .info)
+        case .doNothing(let reason):
+            updateCompanionState(mode: companionState.mode, reason: reason)
+            if source == .user {
+                recordTimeline(source: source, mode: companionState.mode, title: "没有触发场景", detail: reason, severity: .info)
+            }
+        }
+    }
+
+    private func updateCompanionState(mode: CompanionMode, reason: String) {
+        companionState.mode = mode
+        companionState.expression = ExpressionState.from(mode: mode, performance: performance, device: deviceStatus, reason: reason)
+        companionState.lastDecisionTitle = mode.title
+        companionState.lastDecisionReason = reason
+        if deviceStatus.networkReason != "ok", deviceStatus.networkReason != "--" {
+            companionState.lastError = CompanionCopy.network(deviceStatus.networkReason)
+        }
+    }
+
+    func recordTimeline(source: CompanionEventSource, mode: CompanionMode?, title: String, detail: String, severity: CompanionSeverity) {
+        companionTimeline.insert(.init(source: source, mode: mode, title: title, detail: detail, severity: severity), at: 0)
+        companionTimeline = Array(companionTimeline.prefix(120))
+    }
+
+    private func automationRuleSummary() -> [[String: Any]] {
+        [
+            ["id": "coding", "enabled": automationCodingEnabled],
+            ["id": "music", "enabled": automationMusicEnabled],
+            ["id": "calendar", "enabled": automationCalendarEnabled],
+            ["id": "night", "enabled": automationNightEnabled],
+            ["id": "network", "enabled": automationNetworkEnabled],
+            ["id": "auto", "enabled": displayAutomationEnabled]
+        ]
     }
 
     func queryOTAStatus() async {
@@ -830,25 +931,27 @@ final class ConsoleStore: ObservableObject {
             return
         }
         telegramLog("TG: \(text)")
-        if text.hasPrefix("/show ") {
-            let body = String(text.dropFirst(6))
+        recordTimeline(source: .telegram, mode: companionState.mode, title: "Telegram 命令", detail: text, severity: .info)
+        switch TelegramCommandRouter().parse(text) {
+        case .show(let body):
             enqueueDisplayText(body, style: .bubble, durationMs: durationMs, source: .telegram)
             try? await client.sendMessage(chatId: chatId, text: "已显示到 OLED")
-        } else if text.hasPrefix("/ask ") {
-            prompt = String(text.dropFirst(5))
+        case .ask(let body):
+            prompt = body
             await askDeepSeek()
             let reply = liveAssistantText.isEmpty ? "没有回复" : liveAssistantText
             try? await client.sendMessage(chatId: chatId, text: String(reply.prefix(900)))
-        } else if text == "/status" {
+        case .status:
             await refreshPerformance()
+            await refreshMacContext()
             await showPerformanceOnOLED()
-            try? await client.sendMessage(chatId: chatId, text: formatPerformanceForTelegram(performance))
-        } else if text == "/device" {
+            try? await client.sendMessage(chatId: chatId, text: formatStatusForTelegram())
+        case .device:
             await refreshDeviceStatus()
             try? await client.sendMessage(chatId: chatId, text: formatDeviceForTelegram(deviceStatus))
-        } else if text == "/wake" || text == "/screen_on" {
+        case .wake:
             await handleTelegramWake(chatId: chatId, client: client)
-        } else if text == "/screen_off" {
+        case .screenOff:
             await refreshDeviceStatus()
             guard deviceStatus.online else {
                 try? await client.sendMessage(chatId: chatId, text: "设备离线，无法熄屏。可发送 /repair。")
@@ -856,19 +959,49 @@ final class ConsoleStore: ObservableObject {
             }
             await screenOffDevice()
             try? await client.sendMessage(chatId: chatId, text: "OLED 已熄屏。")
-        } else if text == "/repair" {
+        case .repair:
             await repairConnection()
             await refreshDeviceStatus()
-            try? await client.sendMessage(chatId: chatId, text: deviceStatus.online ? "连接修复已完成，设备在线。" : "已尝试修复，但设备仍离线。请在 App 里检查配网。")
-        } else if text == "/help" {
+            try? await client.sendMessage(chatId: chatId, text: deviceStatus.online ? "我试着修复了一下，现在设备在线。" : "我试着修复了一下，但设备仍离线。请在 App 里检查配网。")
+        case .mode(let raw):
+            if let raw, let mode = CompanionMode(rawValue: raw.lowercased()) {
+                await setCompanionMode(mode == .normal ? nil : mode)
+                try? await client.sendMessage(chatId: chatId, text: "现在是\(mode.title)模式。")
+            } else {
+                try? await client.sendMessage(chatId: chatId, text: "当前模式：\(companionState.mode.title)。可用：normal focus coding music calendar night")
+            }
+        case .scene(let raw):
+            if let id = DisplaySceneID(rawValue: raw), let preset = ScenePresetLibrary.presets.first(where: { $0.id == id }) {
+                await sendScenePreset(preset, source: "telegram", reason: "/scene \(raw)")
+                try? await client.sendMessage(chatId: chatId, text: "已显示 \(preset.title)。")
+            } else {
+                try? await client.sendMessage(chatId: chatId, text: "找不到这个场景。可用：dashboard coding music calendar night dreamcore")
+            }
+        case .music:
+            await showMusicCard()
+            try? await client.sendMessage(chatId: chatId, text: "已显示当前音乐。")
+        case .calendar:
+            await showCalendarCard()
+            try? await client.sendMessage(chatId: chatId, text: "已显示下一项日程。")
+        case .quiet(let minutes):
+            automationPausedUntil = Date().addingTimeInterval(TimeInterval(max(1, minutes) * 60))
+            recordTimeline(source: .telegram, mode: companionState.mode, title: "暂停自动场景", detail: "\(minutes) 分钟", severity: .warning)
+            try? await client.sendMessage(chatId: chatId, text: "自动场景已暂停 \(minutes) 分钟。")
+        case .auto(let enabled):
+            setDisplayAutomation(enabled)
+            try? await client.sendMessage(chatId: chatId, text: enabled ? "自动场景已打开。" : "自动场景已关闭。")
+        case .ota:
+            await queryOTAStatus()
+            try? await client.sendMessage(chatId: chatId, text: "OTA：\(otaStatus.fwVersion)，\(otaStatus.securityLevel)，\(otaMessage)")
+        case .help:
             try? await client.sendMessage(chatId: chatId, text: telegramHelpText)
-        } else {
+        case .unknown:
             try? await client.sendMessage(chatId: chatId, text: telegramHelpText)
         }
     }
 
     private var telegramHelpText: String {
-        "命令：/show 文字｜/ask 问题｜/status｜/device｜/wake｜/screen_on｜/screen_off｜/repair"
+        CompanionCopy.telegramHelp()
     }
 
     private func handleTelegramWake(chatId: Int64, client: TelegramClient) async {
@@ -907,6 +1040,17 @@ final class ConsoleStore: ObservableObject {
         Screen: \(snapshot.screenOn)
         Fan: \(snapshot.fanPct)%
         Net: \(snapshot.networkReason)
+        """
+    }
+
+    private func formatStatusForTelegram() -> String {
+        """
+        当前模式：\(companionState.mode.title)
+        Mac：\(performance.app)
+        CPU：\(performance.cpuPct)%  MEM：\(performance.memPct)%
+        温度：\(performance.tempC.map { "\($0)C" } ?? "--")
+        OLED：\(deviceStatus.screenOn)  Scene：\(deviceStatus.scene)
+        网络：\(CompanionCopy.network(deviceStatus.networkReason))
         """
     }
 
