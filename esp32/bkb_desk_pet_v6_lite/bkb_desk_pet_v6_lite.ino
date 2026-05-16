@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.0.0-alpha2";
+const char* FW_VERSION = "v7.0.0-beta1";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
@@ -1338,6 +1338,10 @@ unsigned long lastTelemetryMs = 0;
 unsigned long lastLegacyOnlineMs = 0;
 unsigned long lastFaceFrameMs = 0;
 unsigned long lastNetworkHintMs = 0;
+String companionModeHint = "normal";
+String expressionMoodHint = "";
+String displaySourceHint = "face";
+String lastCommandSource = "";
 
 // ========================= MQTT Bridge =========================
 const char* networkReason() {
@@ -1348,7 +1352,7 @@ const char* networkReason() {
 }
 
 void publishPetState(bool retain) {
-  StaticJsonDocument<1024> doc;
+  StaticJsonDocument<1536> doc;
   doc["v"] = 1;
   doc["id"] = Config::DEVICE_ID;
   doc["fw"] = Config::FW_NAME;
@@ -1380,7 +1384,11 @@ void publishPetState(bool retain) {
   doc["last_mac_state_age_ms"] = macLink.stateAgeMs();
   doc["temp_c_seen"] = macLink.tempValid() ? macLink.tempC : -1;
   doc["mqtt_connected"] = mqttClient.connected();
-  char buf[1024];
+  doc["companion_mode"] = companionModeHint;
+  doc["expression_mood"] = expressionMoodHint.length() ? expressionMoodHint : moodName(faceEngine.mood);
+  doc["display_source"] = displaySourceHint;
+  doc["last_command_source"] = lastCommandSource;
+  char buf[1536];
   size_t n = serializeJson(doc, buf);
   mqttClient.publish("bkb/desk1/pet/state", (const uint8_t*)buf, n, retain);
 }
@@ -1390,7 +1398,7 @@ void publishLegacyOnline(const char* status) {
 }
 
 void publishTelemetry() {
-  StaticJsonDocument<1024> doc;
+  StaticJsonDocument<1536> doc;
   doc["v"] = 1;
   doc["id"] = Config::DEVICE_ID;
   doc["fw"] = Config::FW_NAME;
@@ -1422,7 +1430,11 @@ void publishTelemetry() {
   doc["fan_pct"] = fanController.fanPct;
   doc["last_mac_state_age_ms"] = macLink.stateAgeMs();
   doc["temp_c_seen"] = macLink.tempValid() ? macLink.tempC : -1;
-  char buf[1024];
+  doc["companion_mode"] = companionModeHint;
+  doc["expression_mood"] = expressionMoodHint.length() ? expressionMoodHint : moodName(faceEngine.mood);
+  doc["display_source"] = displaySourceHint;
+  doc["last_command_source"] = lastCommandSource;
+  char buf[1536];
   size_t n = serializeJson(doc, buf);
   mqttClient.publish("bkb/desk1/pet/telemetry", (const uint8_t*)buf, n, false);
 }
@@ -1460,6 +1472,8 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
     String text = doc["text"] | "";
     String style = doc["style"] | "full";
     String source = doc["source"] | "mqtt";
+    lastCommandSource = source;
+    displaySourceHint = source;
     unsigned long durationMs = (unsigned long)(doc["duration_ms"] | Config::SCENE_DEFAULT_MS);
     if (text.length()) {
       sceneEngine.showText(text, durationMs, style, source);
@@ -1474,6 +1488,8 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
     const char* data = doc["data"] | "";
     String id = doc["id"] | "";
     String source = doc["source"] | "console";
+    lastCommandSource = source;
+    displaySourceHint = source;
     if (w == 128 && h == 64 && format == "1bpp" && encoding == "base64" &&
         sceneEngine.showBitmapBase64(id, data, durationMs, source)) {
       publishPetState(true);
@@ -1487,6 +1503,8 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
     const char* data = doc["data"] | "";
     String id = doc["id"] | "";
     String source = doc["source"] | "console";
+    lastCommandSource = source;
+    displaySourceHint = source;
     int pageIndex = doc["page_index"] | 0;
     int pageCount = doc["page_count"] | 0;
     if (w == 128 && h == 64 && format == "1bpp" && encoding == "base64" &&
@@ -1496,6 +1514,8 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
   } else if (topic == "bkb/desk1/cmd/scene") {
     String scene = doc["scene"] | "";
     String source = doc["source"] | "console";
+    lastCommandSource = source;
+    displaySourceHint = source;
     unsigned long durationMs = (unsigned long)(doc["duration_ms"] | Config::SCENE_DEFAULT_MS);
     if (scene == "thinking") {
       sceneEngine.showThinking(durationMs, source);
@@ -1503,6 +1523,7 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
     }
   } else if (topic == "bkb/desk1/cmd/device") {
     String action = doc["action"] | "";
+    lastCommandSource = doc["source"] | "device";
     if (action == "wake" || action == "screen_on") {
       screenPolicy.wake(display);
       sceneEngine.showText("Mac-esp32\nawake", 2500, "bubble", "device");
@@ -1525,6 +1546,19 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
       publishPetState(true);
     } else if (action == "config_portal_stop") {
       configPortal.stop(display);
+      publishPetState(true);
+    } else if (action == "config_portal_on") {
+      unsigned long timeout = (unsigned long)(doc["timeout_ms"] | Config::CONFIG_PORTAL_TIMEOUT_MS);
+      configPortal.begin(networkConfig, display, "app_command", timeout);
+      publishPetState(true);
+    } else if (action == "config_portal_off") {
+      configPortal.stop(display);
+      publishPetState(true);
+    } else if (action == "mode_hint") {
+      companionModeHint = String(doc["mode"] | "normal");
+      expressionMoodHint = String(doc["mood"] | companionModeHint);
+      displaySourceHint = String(doc["source"] | "companion");
+      screenPolicy.wake(display);
       publishPetState(true);
     } else if (action == "reboot") {
       publishPetState(true);
