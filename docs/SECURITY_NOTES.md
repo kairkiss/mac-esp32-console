@@ -6,7 +6,7 @@ Do not commit Wi-Fi passwords, Telegram tokens, DeepSeek keys or OTA tokens. The
 
 ## OTA
 
-v7.0.0-beta1 supports an `X-OTA-Token` shared secret.
+v7.0.0-beta2 supports an `X-OTA-Token` shared secret.
 
 - If no token is configured, `/ota/status` reports `security_level=open_lan_alpha`.
 - If a token is configured, `/ota/status` reports `security_level=token_required`.

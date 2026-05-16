@@ -105,6 +105,8 @@ struct DeviceStatusSnapshot {
     var configPortalReason: String { petState["config_portal_reason"] ?? "--" }
     var configPortalAgeMs: String { petState["config_portal_age_ms"] ?? "0" }
     var configPortalTimeoutMs: String { petState["config_portal_timeout_ms"] ?? "0" }
+    var configPortalAgeLabel: String { Self.formatMs(configPortalAgeMs) }
+    var configPortalTimeoutLabel: String { Self.formatMs(configPortalTimeoutMs) }
     var screenOffReason: String { petState["screen_off_reason"] ?? "--" }
     var lastMacStateAgeMs: String { petState["last_mac_state_age_ms"] ?? "--" }
     var tempSeen: String { petState["temp_c_seen"] ?? "--" }
@@ -121,10 +123,27 @@ struct DeviceStatusSnapshot {
     var screenOn: String { petState["screen_on"] ?? "--" }
     var fanPct: String { petState["fan_pct"] ?? "--" }
     var reason: String { petState["mood_reason"] ?? "--" }
+    var macLocked: Bool {
+        let raw = (macState["locked"] ?? "").lowercased()
+        return raw == "true" || raw == "1" || raw == "yes"
+    }
+    var lockState: String { macLocked ? "locked" : "unlocked" }
     var companionMode: String { petState["companion_mode"] ?? "--" }
     var expressionMood: String { petState["expression_mood"] ?? "--" }
+    var expressionEnergy: String { petState["expression_energy"] ?? "--" }
+    var expressionAttention: String { petState["expression_attention"] ?? "--" }
+    var expressionStress: String { petState["expression_stress"] ?? "--" }
+    var expressionAccessory: String { petState["expression_accessory"] ?? "--" }
+    var expressionMotion: String { petState["expression_motion"] ?? "--" }
+    var expressionReason: String { petState["expression_reason"] ?? "--" }
     var displaySource: String { petState["display_source"] ?? "--" }
     var lastCommandSource: String { petState["last_command_source"] ?? "--" }
+
+    private static func formatMs(_ text: String) -> String {
+        guard let ms = Int(text) else { return text }
+        if ms >= 60_000 { return "\(ms / 60_000)m \((ms % 60_000) / 1000)s" }
+        return "\(ms / 1000)s"
+    }
 }
 
 struct OTAStatusSnapshot: Decodable {
@@ -266,10 +285,16 @@ struct DeviceCommand: Encodable {
     var timeoutMs: Int? = nil
     var mode: String? = nil
     var mood: String? = nil
+    var energy: Int? = nil
+    var attention: Int? = nil
+    var stress: Int? = nil
+    var accessory: String? = nil
+    var motion: String? = nil
+    var reason: String? = nil
     var source: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case v, action, mode, mood, source
+        case v, action, mode, mood, energy, attention, stress, accessory, motion, reason, source
         case timeoutMs = "timeout_ms"
     }
 }

@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.0.0-beta1";
+const char* FW_VERSION = "v7.0.0-beta2";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
@@ -1340,6 +1340,12 @@ unsigned long lastFaceFrameMs = 0;
 unsigned long lastNetworkHintMs = 0;
 String companionModeHint = "normal";
 String expressionMoodHint = "";
+int expressionEnergyHint = -1;
+int expressionAttentionHint = -1;
+int expressionStressHint = -1;
+String expressionAccessoryHint = "";
+String expressionMotionHint = "";
+String expressionReasonHint = "";
 String displaySourceHint = "face";
 String lastCommandSource = "";
 
@@ -1352,7 +1358,7 @@ const char* networkReason() {
 }
 
 void publishPetState(bool retain) {
-  StaticJsonDocument<1536> doc;
+  StaticJsonDocument<2048> doc;
   doc["v"] = 1;
   doc["id"] = Config::DEVICE_ID;
   doc["fw"] = Config::FW_NAME;
@@ -1386,9 +1392,15 @@ void publishPetState(bool retain) {
   doc["mqtt_connected"] = mqttClient.connected();
   doc["companion_mode"] = companionModeHint;
   doc["expression_mood"] = expressionMoodHint.length() ? expressionMoodHint : moodName(faceEngine.mood);
+  doc["expression_energy"] = expressionEnergyHint;
+  doc["expression_attention"] = expressionAttentionHint;
+  doc["expression_stress"] = expressionStressHint;
+  doc["expression_accessory"] = expressionAccessoryHint;
+  doc["expression_motion"] = expressionMotionHint;
+  doc["expression_reason"] = expressionReasonHint;
   doc["display_source"] = displaySourceHint;
   doc["last_command_source"] = lastCommandSource;
-  char buf[1536];
+  char buf[2048];
   size_t n = serializeJson(doc, buf);
   mqttClient.publish("bkb/desk1/pet/state", (const uint8_t*)buf, n, retain);
 }
@@ -1398,7 +1410,7 @@ void publishLegacyOnline(const char* status) {
 }
 
 void publishTelemetry() {
-  StaticJsonDocument<1536> doc;
+  StaticJsonDocument<2048> doc;
   doc["v"] = 1;
   doc["id"] = Config::DEVICE_ID;
   doc["fw"] = Config::FW_NAME;
@@ -1432,9 +1444,15 @@ void publishTelemetry() {
   doc["temp_c_seen"] = macLink.tempValid() ? macLink.tempC : -1;
   doc["companion_mode"] = companionModeHint;
   doc["expression_mood"] = expressionMoodHint.length() ? expressionMoodHint : moodName(faceEngine.mood);
+  doc["expression_energy"] = expressionEnergyHint;
+  doc["expression_attention"] = expressionAttentionHint;
+  doc["expression_stress"] = expressionStressHint;
+  doc["expression_accessory"] = expressionAccessoryHint;
+  doc["expression_motion"] = expressionMotionHint;
+  doc["expression_reason"] = expressionReasonHint;
   doc["display_source"] = displaySourceHint;
   doc["last_command_source"] = lastCommandSource;
-  char buf[1536];
+  char buf[2048];
   size_t n = serializeJson(doc, buf);
   mqttClient.publish("bkb/desk1/pet/telemetry", (const uint8_t*)buf, n, false);
 }
@@ -1557,8 +1575,19 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
     } else if (action == "mode_hint") {
       companionModeHint = String(doc["mode"] | "normal");
       expressionMoodHint = String(doc["mood"] | companionModeHint);
+      expressionEnergyHint = doc["energy"] | expressionEnergyHint;
+      expressionAttentionHint = doc["attention"] | expressionAttentionHint;
+      expressionStressHint = doc["stress"] | expressionStressHint;
+      expressionAccessoryHint = String(doc["accessory"] | "");
+      expressionMotionHint = String(doc["motion"] | "");
+      expressionReasonHint = String(doc["reason"] | "");
       displaySourceHint = String(doc["source"] | "companion");
       screenPolicy.wake(display);
+      if (expressionAccessoryHint == "wifi" || expressionAccessoryHint == "network") {
+        sceneEngine.showText("网络状态\n需要检查", 5000, "bubble", "expression");
+      } else if (expressionAccessoryHint == "music") {
+        sceneEngine.showText("♪\nMusic", 2500, "bubble", "expression");
+      }
       publishPetState(true);
     } else if (action == "reboot") {
       publishPetState(true);

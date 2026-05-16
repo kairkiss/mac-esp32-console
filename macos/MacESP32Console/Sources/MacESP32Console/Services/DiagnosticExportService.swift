@@ -13,7 +13,10 @@ struct DiagnosticExportService {
         companionTimeline: [CompanionTimelineEvent],
         displayEvents: [DisplayEventTimelineEntry],
         otaStatus: OTAStatusSnapshot,
-        automationRules: [[String: Any]]
+        automationRules: [[String: Any]],
+        currentMacIPHint: String,
+        autoSceneEnabled: Bool,
+        quietUntil: Date?
     ) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -36,16 +39,22 @@ struct DiagnosticExportService {
         Mac-ESP32 Console diagnostics export
 
         Generated: \(Date())
-        App version: v7.0.0-beta1
+        Git SHA: \(gitSHA())
+        App version: v7.0.0-beta2
         Firmware: \(deviceStatus.firmware)
         Device IP: \(deviceStatus.ip)
         Network reason: \(deviceStatus.networkReason)
         Current mode: \(companionState.mode.title)
         Current scene: \(deviceStatus.scene)
+        Expression: \(companionState.expression.mood) / energy \(companionState.expression.energy) / attention \(companionState.expression.attention) / stress \(companionState.expression.stress)
+        Current Mac IP hint: \(currentMacIPHint.isEmpty ? "unknown" : currentMacIPHint)
+        Auto scene enabled: \(autoSceneEnabled)
+        Quiet until: \(quietUntil?.description ?? "none")
         Recent error: \(companionState.lastError.isEmpty ? "none" : companionState.lastError)
+        Latest timeline error: \(companionTimeline.first(where: { $0.severity == .error })?.detail ?? "none")
 
         This package contains local status snapshots only. Secrets are not exported.
-        """.write(to: folder.appendingPathComponent("readme.txt"), atomically: true, encoding: .utf8)
+        """.write(to: folder.appendingPathComponent("README.txt"), atomically: true, encoding: .utf8)
 
         NSWorkspace.shared.activateFileViewerSelecting([folder])
         return folder
@@ -55,6 +64,34 @@ struct DiagnosticExportService {
         let data = try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: url)
     }
+
+    private func gitSHA() -> String {
+        let candidates = [
+            FileManager.default.currentDirectoryPath,
+            "/Users/blackmac/Documents/New project"
+        ]
+        for path in candidates {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = ["rev-parse", "--short", "HEAD"]
+            process.currentDirectoryURL = URL(fileURLWithPath: path)
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = Pipe()
+            do {
+                try process.run()
+                process.waitUntilExit()
+                if process.terminationStatus == 0 {
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    let value = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if !value.isEmpty { return value }
+                }
+            } catch {
+                continue
+            }
+        }
+        return "unknown"
+    }
 }
 
 private extension CompanionTimelineEvent {
@@ -63,6 +100,7 @@ private extension CompanionTimelineEvent {
             "id": id.uuidString,
             "date": date.description,
             "source": source.rawValue,
+            "kind": kind.rawValue,
             "mode": mode?.rawValue ?? NSNull(),
             "title": title,
             "detail": detail,
@@ -132,6 +170,8 @@ private extension NowPlayingSnapshot {
             "album": album ?? NSNull(),
             "is_playing": isPlaying,
             "source_app": sourceApp,
+            "duration": duration ?? NSNull(),
+            "position": position ?? NSNull(),
             "progress": progress ?? NSNull()
         ]
     }

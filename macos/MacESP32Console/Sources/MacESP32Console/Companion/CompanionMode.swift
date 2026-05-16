@@ -12,6 +12,7 @@ enum CompanionMode: String, CaseIterable, Identifiable, Codable {
     case diagnostics
     case ota
     case networkError
+    case thermalAlert
 
     var id: String { rawValue }
 
@@ -28,6 +29,7 @@ enum CompanionMode: String, CaseIterable, Identifiable, Codable {
         case .diagnostics: return "诊断"
         case .ota: return "更新"
         case .networkError: return "网络异常"
+        case .thermalAlert: return "温度提醒"
         }
     }
 
@@ -44,6 +46,7 @@ enum CompanionMode: String, CaseIterable, Identifiable, Codable {
         case .diagnostics: return "显示设备和链路检查。"
         case .ota: return "固件更新优先，禁止普通场景打断。"
         case .networkError: return "说清楚 Wi-Fi、MQTT 或 Mac 心跳问题。"
+        case .thermalAlert: return "温度偏高时优先提示，但不制造恐慌。"
         }
     }
 
@@ -57,6 +60,7 @@ enum CompanionMode: String, CaseIterable, Identifiable, Codable {
         case .sleep: return "sleep"
         case .diagnostics, .ota: return "thinking"
         case .networkError: return "confused"
+        case .thermalAlert: return "hot"
         }
     }
 
@@ -71,11 +75,13 @@ enum CompanionMode: String, CaseIterable, Identifiable, Codable {
         case .diagnostics: return .diagnostics
         case .ota: return .ota
         case .networkError: return .networkError
+        case .thermalAlert: return .diagnostics
         }
     }
 
     var priority: Int {
         switch self {
+        case .thermalAlert: return 100
         case .networkError: return 90
         case .ota: return 85
         case .diagnostics: return 70
@@ -90,6 +96,7 @@ enum CompanionMode: String, CaseIterable, Identifiable, Codable {
 
     var cooldown: TimeInterval {
         switch self {
+        case .thermalAlert: return 300
         case .networkError: return 60
         case .ota: return 15
         case .calendar, .meeting: return 300
@@ -102,6 +109,6 @@ enum CompanionMode: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var allowToasts: Bool { self != .ota && self != .networkError }
+    var allowToasts: Bool { self != .ota && self != .networkError && self != .thermalAlert }
     var allowAutoWake: Bool { self != .night && self != .sleep }
 }

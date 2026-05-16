@@ -23,6 +23,7 @@ struct CompanionTimelineEvent: Identifiable, Codable {
     var id = UUID()
     var date = Date()
     var source: CompanionEventSource
+    var kind: CompanionEventKind = .automationDecision
     var mode: CompanionMode?
     var title: String
     var detail: String

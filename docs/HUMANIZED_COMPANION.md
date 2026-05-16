@@ -48,7 +48,18 @@ The app computes:
 - motion
 - reason
 
-The ESP32 currently receives simpler mode/mood hints and bitmap scenes. Future firmware can render the full expression state locally.
+In beta2, the app sends lightweight expression hints to ESP32:
+
+- mode
+- mood
+- energy
+- attention
+- stress
+- accessory
+- motion
+- reason
+
+The firmware stores and reports these fields through `pet/state` and `pet/telemetry`. It maps a small subset into existing display behavior, but full native ExpressionState rendering is still future work.
 
 ## Timeline
 
@@ -58,6 +69,8 @@ The companion timeline records:
 - manual scene sends
 - Telegram commands
 - quiet-hour suppression
+- cooldown and priority suppression
 - network/OTA events
+- device actions
 
 This avoids mystery automation: the app can show why the OLED changed.

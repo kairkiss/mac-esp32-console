@@ -1,15 +1,17 @@
 # Product Behavior
 
-Mac-ESP32 Console beta1 behaves as a desktop robot rather than a raw engineering panel.
+Mac-ESP32 Console beta2 behaves as a desktop robot rather than a raw engineering panel.
 
 ## Priority
 
-1. OTA and network errors
-2. Manual user actions from App, Telegram or Shortcuts
-3. Calendar and meeting reminders
-4. Coding and music scenes
-5. Night and ambient scenes
-6. Normal idle companion behavior
+1. Thermal alert and critical safety state
+2. OTA update state
+3. Network errors
+4. Manual user actions from App, Telegram or Shortcuts
+5. Calendar and meeting reminders
+6. Coding and music scenes
+7. Night and ambient scenes
+8. Normal idle companion behavior
 
 High-priority states must not be hidden by normal automation. OTA and network errors are explainable and visible.
 
@@ -17,10 +19,13 @@ High-priority states must not be hidden by normal automation. OTA and network er
 
 Night behavior is conservative:
 
+- starts at 23:30 and ends at 08:00
 - reduce automatic refresh frequency
 - avoid repeated ambient text
 - avoid scary or cryptic copy
 - keep messages short and calm
+- allow thermal, OTA, network and manual actions
+- write timeline events when ordinary automation is suppressed
 
 Examples:
 

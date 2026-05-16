@@ -1,6 +1,6 @@
 # ESP32 OTA Update
 
-v7.0.0-beta1 keeps the alpha2 multipart OTA upload and simple OTA token, and integrates OTA into the companion priority system.
+v7.0.0-beta2 keeps multipart OTA upload and simple OTA token, and integrates OTA into the companion priority/timeline system.
 
 ## Endpoints
 
@@ -17,7 +17,7 @@ POST /ota/upload
 {
   "ok": true,
   "fw": "v6.4-control-center",
-  "fw_version": "v7.0.0-beta1",
+  "fw_version": "v7.0.0-beta2",
   "free_heap": 123456,
   "sketch_size": 900000,
   "free_sketch_space": 1200000,

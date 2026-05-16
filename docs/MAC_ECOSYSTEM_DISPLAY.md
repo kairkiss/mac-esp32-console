@@ -1,6 +1,6 @@
 # Mac Ecosystem Display
 
-v7.0.0-beta1 moves the OLED from manual-only scene presets toward a humanized Mac companion.
+v7.0.0-beta2 polishes the OLED from manual-only scene presets toward a humanized Mac companion.
 
 ## Display Model
 

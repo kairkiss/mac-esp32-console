@@ -121,6 +121,7 @@ private struct CompanionHomePanel: View {
                             HomeStatusTile(title: "心情", value: store.companionState.expression.mood, image: "face.smiling")
                             HomeStatusTile(title: "OLED", value: store.deviceStatus.scene, image: "display")
                             HomeStatusTile(title: "设备", value: store.deviceStatus.online ? "在线" : "离线", image: "dot.radiowaves.left.and.right")
+                            HomeStatusTile(title: "锁屏", value: store.deviceStatus.lockState, image: "lock")
                         }
 
                         ExpressionMeterView(expression: store.companionState.expression)
@@ -501,6 +502,9 @@ private struct DisplayAutomationPanel: View {
                         .buttonStyle(.bordered)
                     }
                     Text("优先级：alert > ota > manual > calendar > coding/music > ambient。自动场景不会在 OTA、DeepSeek 或手动发送时抢屏。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("Quiet Hours：23:30 - 08:00。夜间会抑制普通 coding/music 刷屏，但允许 OTA、网络异常、过热和手动动作。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1186,7 +1190,7 @@ private struct OTAUpdatePanel: View {
                     Spacer()
                     StatusPill(text: store.otaStatus.otaSupported ? "SUPPORTED" : "CHECK", isOn: store.otaStatus.otaSupported)
                 }
-                Text("alpha2 使用 multipart/form-data 上传。Token 为空时仅适合可信局域网；写入 Token 后上传必须带 X-OTA-Token。")
+                Text("当前版本使用 multipart/form-data 上传。Token 为空时仅适合可信局域网；写入 Token 后上传必须带 X-OTA-Token。进度为阶段进度。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -1278,11 +1282,19 @@ private struct TestWidgetsPanel: View {
                     Button("App 卡片") { Task { await store.showAppContextCard() } }
                     Button("音乐卡片") { Task { await store.showMusicCard() } }
                     Button("日程卡片") { Task { await store.showCalendarCard() } }
-                    Button("Build 测试") {
-                        store.bitmap = OLEDWidgetRenderer.renderBuildStatus(status: "running", project: "MacESP32", progress: 0.58)
-                    }
                 }
                 .buttonStyle(.bordered)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
+                    Button("Focus Timer") { Task { await store.showFocusTimerWidget() } }
+                    Button("Reminder Card") { Task { await store.showReminderWidget() } }
+                    Button("Telegram Toast") { Task { await store.showTelegramToastWidget() } }
+                    Button("System Alert") { Task { await store.showSystemAlertWidget() } }
+                    Button("Build Status") { Task { await store.showBuildStatusWidget() } }
+                }
+                .buttonStyle(.bordered)
+                Text("Reminder Card 当前使用测试数据；Reminders 权限接入待完成。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -1313,6 +1325,7 @@ private struct DeviceStatusPanel: View {
                     DeviceFact(title: "MQTT", value: store.deviceStatus.mqttConnected)
                     DeviceFact(title: "MQTT Host", value: store.deviceStatus.mqttHost)
                     DeviceFact(title: "MacLink", value: store.deviceStatus.macLink)
+                    DeviceFact(title: "Lock", value: store.deviceStatus.lockState)
                     DeviceFact(title: "NetReason", value: store.deviceStatus.networkReason)
                     DeviceFact(title: "Mood", value: store.deviceStatus.mood)
                     DeviceFact(title: "Scene", value: store.deviceStatus.scene)
@@ -1322,11 +1335,17 @@ private struct DeviceStatusPanel: View {
                     DeviceFact(title: "Heap", value: store.deviceStatus.heap)
                     DeviceFact(title: "Config AP", value: store.deviceStatus.configPortal)
                     DeviceFact(title: "AP Reason", value: store.deviceStatus.configPortalReason)
-                    DeviceFact(title: "AP Age", value: store.deviceStatus.configPortalAgeMs)
-                    DeviceFact(title: "AP Timeout", value: store.deviceStatus.configPortalTimeoutMs)
+                    DeviceFact(title: "AP Age", value: store.deviceStatus.configPortalAgeLabel)
+                    DeviceFact(title: "AP Timeout", value: store.deviceStatus.configPortalTimeoutLabel)
                     DeviceFact(title: "Screen off", value: store.deviceStatus.screenOffReason)
                     DeviceFact(title: "Mac age", value: store.deviceStatus.lastMacStateAgeMs)
                     DeviceFact(title: "Temp seen", value: store.deviceStatus.tempSeen)
+                    DeviceFact(title: "Expr Mood", value: store.deviceStatus.expressionMood)
+                    DeviceFact(title: "Expr Energy", value: store.deviceStatus.expressionEnergy)
+                    DeviceFact(title: "Expr Stress", value: store.deviceStatus.expressionStress)
+                    DeviceFact(title: "Expr Accessory", value: store.deviceStatus.expressionAccessory)
+                    DeviceFact(title: "Expr Motion", value: store.deviceStatus.expressionMotion)
+                    DeviceFact(title: "Display Source", value: store.deviceStatus.displaySource)
                 }
 
                 Text("Reason: \(store.deviceStatus.reason)")

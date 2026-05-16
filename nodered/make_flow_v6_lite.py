@@ -249,6 +249,12 @@ if (msg.req && routeIs("/bkb/console/device", "/mac-esp32/console/device")) {
   if (payload.timeout_ms) cmd.timeout_ms = clamp(payload.timeout_ms, 1000, 3600000);
   if (payload.mode) cmd.mode = String(payload.mode).substring(0, 32);
   if (payload.mood) cmd.mood = String(payload.mood).substring(0, 32);
+  if (payload.energy !== undefined) cmd.energy = clamp(payload.energy, 0, 100);
+  if (payload.attention !== undefined) cmd.attention = clamp(payload.attention, 0, 100);
+  if (payload.stress !== undefined) cmd.stress = clamp(payload.stress, 0, 100);
+  if (payload.accessory) cmd.accessory = String(payload.accessory).substring(0, 32);
+  if (payload.motion) cmd.motion = String(payload.motion).substring(0, 32);
+  if (payload.reason) cmd.reason = String(payload.reason).substring(0, 120);
   if (payload.source) cmd.source = String(payload.source).substring(0, 32);
   node.status({ fill: "green", shape: "dot", text: `device ${action}` });
   return [[mqtt("bkb/desk1/cmd/device", cmd, false)], null, httpJson({ ok: true })];
@@ -264,9 +270,10 @@ if (msg.req && routeIs("/bkb/console/ota", "/mac-esp32/console/ota")) {
 }
 
 if (msg.req && reqUrl === "/mac-esp32/shortcut") {
-  const action = String(payload.action || payload.command || "");
+  const action = String(payload.action || "");
   const source = String(payload.source || "shortcuts").substring(0, 32);
   if (!action) return [null, null, httpJson({ ok: false, error: "missing action" }, 400)];
+  node.status({ fill: "blue", shape: "dot", text: `shortcut ${action}` });
   if (action === "wake") {
     return [[mqtt("bkb/desk1/cmd/device", { v: 1, action: "wake", source }, false)], null, httpJson({ ok: true, message: "OLED wake command sent" })];
   }
@@ -289,7 +296,7 @@ if (msg.req && reqUrl === "/mac-esp32/shortcut") {
   if (action === "scene") {
     const scene = String(payload.scene || "");
     if (!scene) return [null, null, httpJson({ ok: false, error: "missing scene" }, 400)];
-    return [null, null, httpJson({ ok: false, needs_app: true, message: "This scene is rendered by Mac app DisplayKit", scene }, 202)];
+    return [null, null, httpJson({ ok: false, needs_app: true, message: "This scene requires Mac app DisplayKit rendering", scene }, 202)];
   }
   if (action === "mode") {
     const mode = String(payload.mode || "normal").substring(0, 32);

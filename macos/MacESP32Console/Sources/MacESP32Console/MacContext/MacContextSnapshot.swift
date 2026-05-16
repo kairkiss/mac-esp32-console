@@ -16,6 +16,8 @@ struct NowPlayingSnapshot {
     var album: String?
     var isPlaying: Bool = true
     var sourceApp: String
+    var duration: Double?
+    var position: Double?
     var progress: Double?
 }
 

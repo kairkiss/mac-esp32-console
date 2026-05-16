@@ -41,7 +41,7 @@ struct NowPlayingProvider {
             let position = Double(parts[3]) ?? 0
             let duration = Double(parts[4]) ?? 0
             let progress = duration > 0 ? max(0, min(1, position / duration)) : nil
-            return NowPlayingSnapshot(title: parts[0], artist: parts[1], album: parts[2].isEmpty ? nil : parts[2], isPlaying: true, sourceApp: appName, progress: progress)
+            return NowPlayingSnapshot(title: parts[0], artist: parts[1], album: parts[2].isEmpty ? nil : parts[2], isPlaying: true, sourceApp: appName, duration: duration > 0 ? duration : nil, position: position > 0 ? position : nil, progress: progress)
         }.value
     }
 }

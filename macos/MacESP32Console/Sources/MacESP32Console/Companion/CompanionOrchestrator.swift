@@ -4,7 +4,12 @@ struct CompanionPolicy {
     var autoEnabled: Bool
     var quietHoursEnabled = true
     var quietStartHour = 23
-    var quietEndHour = 7
+    var quietStartMinute = 30
+    var quietEndHour = 8
+    var quietEndMinute = 0
+    var quietAllowsCriticalAlerts = true
+    var quietAllowsManualActions = true
+    var quietAllowsOTA = true
     var pausedUntil: Date?
     var enabledRules: Set<String>
 }
@@ -21,6 +26,7 @@ struct CompanionOrchestrator {
     private var lastDecisionAt: [String: Date] = [:]
     private var lastTrackKey = ""
     private var lastCalendarKey = ""
+    private(set) var lastSuppressionEvents: [CompanionTimelineEvent] = []
 
     mutating func decide(
         performance: MacPerformanceSnapshot,
@@ -31,59 +37,97 @@ struct CompanionOrchestrator {
         now: Date = Date(),
         force: Bool = false
     ) -> CompanionDecision {
+        lastSuppressionEvents = []
         guard policy.autoEnabled || force else {
             return .doNothing(reason: "自动场景关闭")
         }
         if let paused = policy.pausedUntil, paused > now, !force {
+            lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: nil, title: "自动场景被暂停", detail: "暂停到 \(paused.formatted(date: .omitted, time: .shortened))", severity: .warning))
             return .doNothing(reason: "自动场景暂停到 \(paused.formatted(date: .omitted, time: .shortened))")
         }
+        let candidates = candidateDecisions(performance: performance, context: context, device: device, isOTAWorking: isOTAWorking, policy: policy, now: now, force: force)
+        let quiet = policy.quietHoursEnabled && isQuietHours(now, policy: policy)
+        var available: [CandidateDecision] = []
+        for candidate in candidates {
+            if quiet && candidate.quietSuppressible && !force {
+                lastSuppressionEvents.append(.init(source: .automation, kind: .quietSuppressed, mode: candidate.mode, title: "夜间安静策略抑制", detail: "\(candidate.mode.title)：\(candidate.reason)", severity: .warning))
+                continue
+            }
+            if !force, let last = lastDecisionAt[candidate.cooldownKey], now.timeIntervalSince(last) < candidate.cooldown {
+                lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: candidate.mode, title: "自动场景冷却中", detail: "\(candidate.mode.title)：\(candidate.reason)", severity: .info))
+                continue
+            }
+            available.append(candidate)
+        }
+        guard let winner = available.sorted(by: { $0.priority > $1.priority }).first else {
+            return .doNothing(reason: "没有需要打断屏幕的事件")
+        }
+        for candidate in available where candidate.id != winner.id && candidate.priority < winner.priority {
+            lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: candidate.mode, title: "低优先级场景被抑制", detail: "\(candidate.mode.title) 被 \(winner.mode.title) 抑制", severity: .info))
+        }
+        lastDecisionAt[winner.cooldownKey] = now
+        if winner.mode == .music, let playing = context.nowPlaying {
+            lastTrackKey = "\(playing.sourceApp)|\(playing.title)|\(playing.artist)"
+        }
+        if (winner.mode == .calendar || winner.mode == .meeting), let event = context.nextEvent {
+            lastCalendarKey = "\(event.title)|\(event.time)"
+        }
+        return winner.decision
+    }
+
+    mutating func consumeSuppressionEvents() -> [CompanionTimelineEvent] {
+        defer { lastSuppressionEvents = [] }
+        return lastSuppressionEvents
+    }
+
+    private func candidateDecisions(
+        performance: MacPerformanceSnapshot,
+        context: MacContextSnapshot,
+        device: DeviceStatusSnapshot,
+        isOTAWorking: Bool,
+        policy: CompanionPolicy,
+        now: Date,
+        force: Bool
+    ) -> [CandidateDecision] {
+        var output: [CandidateDecision] = []
+        if let temp = performance.tempC, temp >= 75 {
+            output.append(.widget(.thermalAlert(temp: temp), mode: .thermalAlert, priority: 100, reason: "CPU \(temp)C / 请检查散热", cooldown: 300, quietSuppressible: false))
+        }
         if isOTAWorking {
-            return sceneDecision(.ota, reason: "OTA 正在进行", now: now, force: force)
+            output.append(.scene(.ota, priority: 95, reason: "OTA 正在进行", cooldown: 15, quietSuppressible: false))
         }
         if device.online, device.networkReason != "ok", device.networkReason != "--" {
-            return sceneDecision(.networkError, reason: CompanionCopy.network(device.networkReason), now: now, force: force)
+            output.append(.scene(.networkError, priority: 90, reason: CompanionCopy.network(device.networkReason), cooldown: 60, quietSuppressible: false))
         }
-        if performance.idleS > 20 * 60 || device.macLink == "locked" {
-            return sceneDecision(.sleep, reason: "Mac 锁屏或长时间未操作", now: now, force: force)
+        if device.macLocked || performance.idleS > 20 * 60 {
+            output.append(.scene(.sleep, priority: 45, reason: device.macLocked ? "Mac 已锁屏" : "Mac 长时间未操作", cooldown: 600, quietSuppressible: false))
         }
         if policy.enabledRules.contains("calendar"), let event = context.nextEvent, let minutes = event.minutesLeft, minutes <= 15 {
             let key = "\(event.title)|\(event.time)"
             if force || key != lastCalendarKey {
-                lastCalendarKey = key
                 let meeting = isMeeting(event.title)
-                return sceneDecision(meeting ? .meeting : .calendar, reason: "\(event.title) \(minutes) 分钟后", now: now, force: force)
+                output.append(.scene(meeting ? .meeting : .calendar, priority: 65, reason: "\(event.title) \(minutes) 分钟后", cooldown: 300, quietSuppressible: false))
             }
         }
         if policy.enabledRules.contains("coding"), isDeveloperApp(context.app) {
-            return sceneDecision(.coding, reason: "前台 App 是 \(context.app)", now: now, force: force)
+            output.append(.widget(.focusTimer, mode: .coding, priority: 55, reason: "前台 App 是 \(context.app)", cooldown: 60, quietSuppressible: true))
         }
         if policy.enabledRules.contains("music"), let playing = context.nowPlaying, playing.isPlaying {
             let key = "\(playing.sourceApp)|\(playing.title)|\(playing.artist)"
             if force || key != lastTrackKey {
-                lastTrackKey = key
-                return sceneDecision(.music, reason: "\(playing.sourceApp)：\(playing.title)", now: now, force: force)
+                output.append(.scene(.music, priority: 50, reason: "\(playing.sourceApp)：\(playing.title)", cooldown: 30, quietSuppressible: true))
             }
         }
-        if policy.enabledRules.contains("night"), isLateNight(now), performance.idleS < 60, device.screenOn == "true" {
-            return sceneDecision(.night, reason: "深夜仍在使用 Mac", now: now, force: force)
+        if policy.enabledRules.contains("night"), isQuietHours(now, policy: policy), performance.idleS < 60, device.screenOn == "true" {
+            output.append(.scene(.night, priority: 40, reason: "深夜仍在使用 Mac", cooldown: 20 * 60, quietSuppressible: false))
         }
-        return .doNothing(reason: "没有需要打断屏幕的事件")
+        return output
     }
 
     mutating func resetCooldowns() {
         lastDecisionAt.removeAll()
         lastTrackKey = ""
         lastCalendarKey = ""
-    }
-
-    private mutating func sceneDecision(_ mode: CompanionMode, reason: String, now: Date, force: Bool) -> CompanionDecision {
-        let key = "\(mode.rawValue)|\(reason)"
-        if !force, let last = lastDecisionAt[key], now.timeIntervalSince(last) < mode.cooldown {
-            return .doNothing(reason: "\(mode.title) 冷却中：\(reason)")
-        }
-        lastDecisionAt[key] = now
-        let preset = ScenePresetLibrary.preset(for: mode.defaultScene)
-        return .showScene(preset, reason: reason, mode: mode)
     }
 
     private func isDeveloperApp(_ app: String) -> Bool {
@@ -96,8 +140,49 @@ struct CompanionOrchestrator {
         return ["meeting", "zoom", "会议", "课", "class"].contains { lower.contains($0) }
     }
 
-    private func isLateNight(_ date: Date) -> Bool {
-        let hour = Calendar.current.component(.hour, from: date)
-        return hour >= 23 || hour < 7
+    private func isQuietHours(_ date: Date, policy: CompanionPolicy) -> Bool {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let minuteOfDay = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        let start = policy.quietStartHour * 60 + policy.quietStartMinute
+        let end = policy.quietEndHour * 60 + policy.quietEndMinute
+        if start <= end {
+            return minuteOfDay >= start && minuteOfDay < end
+        }
+        return minuteOfDay >= start || minuteOfDay < end
+    }
+}
+
+private struct CandidateDecision: Identifiable {
+    var id: String { cooldownKey }
+    var decision: CompanionDecision
+    var mode: CompanionMode
+    var priority: Int
+    var reason: String
+    var cooldown: TimeInterval
+    var cooldownKey: String
+    var quietSuppressible: Bool
+
+    static func scene(_ mode: CompanionMode, priority: Int, reason: String, cooldown: TimeInterval, quietSuppressible: Bool) -> CandidateDecision {
+        CandidateDecision(
+            decision: .showScene(ScenePresetLibrary.preset(for: mode.defaultScene), reason: reason, mode: mode),
+            mode: mode,
+            priority: priority,
+            reason: reason,
+            cooldown: cooldown,
+            cooldownKey: "\(mode.rawValue)|\(reason)",
+            quietSuppressible: quietSuppressible
+        )
+    }
+
+    static func widget(_ widget: CompanionWidget, mode: CompanionMode, priority: Int, reason: String, cooldown: TimeInterval, quietSuppressible: Bool) -> CandidateDecision {
+        CandidateDecision(
+            decision: .showWidget(widget, reason: reason, mode: mode),
+            mode: mode,
+            priority: priority,
+            reason: reason,
+            cooldown: cooldown,
+            cooldownKey: "\(mode.rawValue)|\(reason)",
+            quietSuppressible: quietSuppressible
+        )
     }
 }

@@ -86,10 +86,22 @@ struct NodeRedClient {
         try await post(DeviceCommand(v: 1, action: action, timeoutMs: timeoutMs), to: url)
     }
 
-    func sendModeHint(mode: CompanionMode, mood: String, source: String) async throws {
+    func sendModeHint(mode: CompanionMode, expression: ExpressionState, source: String) async throws {
         let root = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(root)/mac-esp32/console/device") else { throw URLError(.badURL) }
-        try await post(DeviceCommand(v: 1, action: "mode_hint", mode: mode.rawValue, mood: mood, source: source), to: url)
+        try await post(DeviceCommand(
+            v: 1,
+            action: "mode_hint",
+            mode: mode.rawValue,
+            mood: expression.mood,
+            energy: expression.energy,
+            attention: expression.attention,
+            stress: expression.stress,
+            accessory: expression.accessory,
+            motion: expression.motion,
+            reason: expression.reason,
+            source: source
+        ), to: url)
     }
 
     func sendOTAConfig(token: String) async throws {

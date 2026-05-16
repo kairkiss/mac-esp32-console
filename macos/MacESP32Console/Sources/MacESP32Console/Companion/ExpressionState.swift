@@ -42,6 +42,8 @@ struct ExpressionState: Codable, Equatable {
             state = .init(mood: "thinking", energy: 45, attention: 92, stress: 35, social: "user_active", accessory: "ota", motion: "progress", reason: reason)
         case .networkError:
             state = .init(mood: "confused", energy: 48, attention: 90, stress: 65, social: "user_active", accessory: "wifi", motion: "alert", reason: reason)
+        case .thermalAlert:
+            state = .init(mood: "hot", energy: 62, attention: 95, stress: 82, social: "user_active", accessory: "temp", motion: "alert", reason: reason)
         case .normal:
             state = .normal
             state.reason = reason
