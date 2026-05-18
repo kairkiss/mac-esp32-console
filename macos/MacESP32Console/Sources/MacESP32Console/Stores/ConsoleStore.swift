@@ -67,6 +67,7 @@ final class ConsoleStore: ObservableObject {
     @Published var displayEvents: [DisplayEventTimelineEntry] = []
     @Published var companionState = CompanionState()
     @Published var companionTimeline: [CompanionTimelineEvent] = []
+    @Published var timelineFilter: CompanionTimelineFilter = .all
     @Published var manualCompanionMode: CompanionMode?
 
     @Published var logs: [String] = []
@@ -81,6 +82,10 @@ final class ConsoleStore: ObservableObject {
     private var companionOrchestrator = CompanionOrchestrator()
     private var lastNetworkReason = ""
     private var lastLockState = ""
+    private var lastEcosystemHealth = MacEcosystemHealth()
+    private var hasSeenEcosystemHealth = false
+    private var lastManualActionAt: Date?
+    private var latestSuppressionReason = ""
 
     init() {
         let defaults = UserDefaults.standard
@@ -206,6 +211,7 @@ final class ConsoleStore: ObservableObject {
 
     func refreshMacContext() async {
         macContext = await MacContextProvider().snapshot()
+        observeEcosystemHealthChange()
     }
 
     func refreshDeviceStatus() async {
@@ -435,7 +441,12 @@ final class ConsoleStore: ObservableObject {
                 automationRules: automationRuleSummary(),
                 currentMacIPHint: currentMacIPHint,
                 autoSceneEnabled: displayAutomationEnabled,
-                quietUntil: automationPausedUntil
+                quietUntil: automationPausedUntil,
+                ecosystemHealth: macContext.ecosystemHealth,
+                companionPolicy: companionPolicySnapshot(),
+                suppressionSummary: suppressionSummary(),
+                lastManualActionAt: lastManualActionAt,
+                latestSuppressionReason: latestSuppressionReason
             )
             log("Diagnostic package exported: \(url.path)")
         } catch {
@@ -580,6 +591,7 @@ final class ConsoleStore: ObservableObject {
         }
         let policy = CompanionPolicy(
             autoEnabled: displayAutomationEnabled,
+            lastManualActionAt: lastManualActionAt,
             pausedUntil: automationPausedUntil,
             enabledRules: enabledAutomationRules()
         )
@@ -606,6 +618,7 @@ final class ConsoleStore: ObservableObject {
 
     private func applyCompanionDecision(_ decision: CompanionDecision, source: CompanionEventSource) async {
         for event in companionOrchestrator.consumeSuppressionEvents() {
+            latestSuppressionReason = event.detail
             companionTimeline.insert(event, at: 0)
         }
         companionTimeline = Array(companionTimeline.prefix(120))
@@ -674,8 +687,28 @@ final class ConsoleStore: ObservableObject {
     }
 
     func recordTimeline(source: CompanionEventSource, kind: CompanionEventKind = .automationDecision, mode: CompanionMode?, title: String, detail: String, severity: CompanionSeverity) {
+        if kind == .manualAction || kind == .telegramCommand || kind == .shortcutCommand || kind == .deviceAction {
+            lastManualActionAt = Date()
+        }
+        if kind == .automationSuppressed || kind == .quietSuppressed {
+            latestSuppressionReason = detail
+        }
         companionTimeline.insert(.init(source: source, kind: kind, mode: mode, title: title, detail: detail, severity: severity), at: 0)
         companionTimeline = Array(companionTimeline.prefix(120))
+    }
+
+    func filteredTimeline() -> [CompanionTimelineEvent] {
+        switch timelineFilter {
+        case .all: return companionTimeline
+        case .error: return companionTimeline.filter { $0.severity == .error }
+        case .automation: return companionTimeline.filter { $0.source == .automation }
+        case .device: return companionTimeline.filter { $0.source == .device }
+        case .network: return companionTimeline.filter { $0.source == .network }
+        case .telegram: return companionTimeline.filter { $0.source == .telegram }
+        case .shortcuts: return companionTimeline.filter { $0.source == .shortcuts }
+        case .ota: return companionTimeline.filter { $0.source == .ota }
+        case .permission: return companionTimeline.filter { $0.source == .permission }
+        }
     }
 
     private func observeDeviceStateChange() {
@@ -693,6 +726,44 @@ final class ConsoleStore: ObservableObject {
         }
     }
 
+    private func observeEcosystemHealthChange() {
+        let health = macContext.ecosystemHealth
+        if !hasSeenEcosystemHealth {
+            hasSeenEcosystemHealth = true
+            lastEcosystemHealth = health
+            if health.spotify == .notInstalled {
+                recordTimeline(source: .permission, kind: .macContextChanged, mode: companionState.mode, title: "Spotify 跳过", detail: "Spotify 未安装，已跳过检测", severity: .info)
+            } else if health.spotify == .notRunning {
+                recordTimeline(source: .permission, kind: .macContextChanged, mode: companionState.mode, title: "Spotify 跳过", detail: "Spotify 未运行，已跳过检测", severity: .info)
+            }
+            if health.appleMusic == .notRunning {
+                recordTimeline(source: .permission, kind: .macContextChanged, mode: companionState.mode, title: "Apple Music 跳过", detail: "Apple Music 未运行，已跳过检测", severity: .info)
+            }
+            if health.calendar == .denied || health.calendar == .restricted {
+                recordTimeline(source: .permission, kind: .macContextChanged, mode: companionState.mode, title: "日历权限", detail: "日历未授权，无法显示下一项日程", severity: .warning)
+            }
+            return
+        }
+        if health == lastEcosystemHealth { return }
+        if lastEcosystemHealth.summary.isEmpty {
+            lastEcosystemHealth = health
+            return
+        }
+        if health.spotify != lastEcosystemHealth.spotify {
+            recordTimeline(source: .permission, kind: .macContextChanged, mode: companionState.mode, title: "Spotify 状态", detail: health.spotify == .notInstalled ? "Spotify 未安装，已跳过检测" : "Spotify \(health.spotify.label)", severity: health.spotify == .error || health.spotify == .permissionDenied ? .warning : .info)
+        }
+        if health.appleMusic != lastEcosystemHealth.appleMusic {
+            recordTimeline(source: .permission, kind: .macContextChanged, mode: companionState.mode, title: "Apple Music 状态", detail: health.appleMusic == .notRunning ? "Apple Music 未运行，已跳过检测" : "Apple Music \(health.appleMusic.label)", severity: health.appleMusic == .error || health.appleMusic == .permissionDenied ? .warning : .info)
+        }
+        if health.windowTitle != lastEcosystemHealth.windowTitle {
+            recordTimeline(source: .permission, kind: .macContextChanged, mode: companionState.mode, title: "窗口标题权限", detail: health.windowTitle.label, severity: health.windowTitle == .normal ? .success : .warning)
+        }
+        if health.calendar != lastEcosystemHealth.calendar {
+            recordTimeline(source: .permission, kind: .macContextChanged, mode: companionState.mode, title: "日历权限", detail: health.calendar == .denied ? "日历未授权，无法显示下一项日程" : health.calendar.label, severity: health.calendar == .authorized ? .success : .warning)
+        }
+        lastEcosystemHealth = health
+    }
+
     private func automationRuleSummary() -> [[String: Any]] {
         [
             ["id": "coding", "enabled": automationCodingEnabled],
@@ -702,6 +773,35 @@ final class ConsoleStore: ObservableObject {
             ["id": "network", "enabled": automationNetworkEnabled],
             ["id": "auto", "enabled": displayAutomationEnabled]
         ]
+    }
+
+    private func companionPolicySnapshot() -> [String: Any] {
+        [
+            "auto_enabled": displayAutomationEnabled,
+            "quiet_hours": "23:30-08:00",
+            "minimum_auto_scene_interval_sec": 60,
+            "manual_override_grace_sec": 30,
+            "same_scene_cooldown_sec": 90,
+            "same_song_cooldown_sec": 300,
+            "same_window_cooldown_sec": 180,
+            "night_ambient_cooldown_sec": 1200,
+            "network_error_cooldown_sec": 120,
+            "thermal_alert_cooldown_sec": 300,
+            "paused_until": automationPausedUntil?.description ?? NSNull()
+        ]
+    }
+
+    private func suppressionSummary() -> [String: Any] {
+        [
+            "latest_suppression_reason": latestSuppressionReason,
+            "suppression_count": companionTimeline.filter { $0.kind == .automationSuppressed || $0.kind == .quietSuppressed }.count,
+            "last_manual_action_age_sec": lastManualActionAgeSec.map { $0 as Any } ?? NSNull()
+        ]
+    }
+
+    var lastManualActionAgeSec: Int? {
+        guard let lastManualActionAt else { return nil }
+        return max(0, Int(Date().timeIntervalSince(lastManualActionAt)))
     }
 
     func queryOTAStatus() async {
@@ -826,6 +926,12 @@ final class ConsoleStore: ObservableObject {
         guard !clean.isEmpty else { return }
         displayQueue.append(DisplayQueueItem(text: clean, style: style, durationMs: max(6000, durationMs), source: source))
         log("\(source.label) queued; queue \(displayQueue.count)")
+        if source == .console || source == .telegram || source == .shortcuts {
+            let timelineSource: CompanionEventSource = source == .telegram ? .telegram : (source == .shortcuts ? .shortcuts : .user)
+            let kind: CompanionEventKind = source == .telegram ? .telegramCommand : (source == .shortcuts ? .shortcutCommand : .manualAction)
+            let detail = clean.count > 40 ? String(clean.prefix(40)) + "..." : clean
+            recordTimeline(source: timelineSource, kind: kind, mode: companionState.mode, title: "手动文字显示", detail: detail, severity: .info)
+        }
         startDisplayQueue()
     }
 
@@ -1079,7 +1185,7 @@ final class ConsoleStore: ObservableObject {
         case .quiet(let minutes):
             automationPausedUntil = Date().addingTimeInterval(TimeInterval(max(1, minutes) * 60))
             recordTimeline(source: .telegram, kind: .telegramCommand, mode: companionState.mode, title: "暂停自动场景", detail: "\(minutes) 分钟", severity: .warning)
-            try? await client.sendMessage(chatId: chatId, text: "自动场景已暂停 \(minutes) 分钟。")
+            try? await client.sendMessage(chatId: chatId, text: "已暂停自动场景 \(minutes) 分钟，手动命令仍可使用。")
         case .auto(let enabled):
             setDisplayAutomation(enabled)
             try? await client.sendMessage(chatId: chatId, text: enabled ? "自动场景已打开。" : "自动场景已关闭。")
@@ -1129,9 +1235,12 @@ final class ConsoleStore: ObservableObject {
         Online: \(snapshot.online ? "yes" : "no")
         FW: \(snapshot.firmware)
         IP: \(snapshot.ip)
+        RSSI: \(snapshot.rssi)
         Mood: \(snapshot.mood)
         Scene: \(snapshot.scene)
         Screen: \(snapshot.screenOn)
+        Mode: \(snapshot.companionMode)
+        Expression: \(snapshot.expressionMood) / \(snapshot.expressionAccessory)
         Fan: \(snapshot.fanPct)%
         Net: \(snapshot.networkReason)
         """

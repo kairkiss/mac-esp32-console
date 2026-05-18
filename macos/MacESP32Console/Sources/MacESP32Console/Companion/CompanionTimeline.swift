@@ -10,6 +10,7 @@ enum CompanionEventSource: String, Codable, CaseIterable {
     case network
     case automation
     case user
+    case permission
 }
 
 enum CompanionSeverity: String, Codable {

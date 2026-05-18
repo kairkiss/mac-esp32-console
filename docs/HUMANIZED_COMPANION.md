@@ -48,7 +48,7 @@ The app computes:
 - motion
 - reason
 
-In beta2, the app sends lightweight expression hints to ESP32:
+In beta3, the app sends lightweight expression hints to ESP32 and adds daily-use stabilization:
 
 - mode
 - mood
@@ -60,6 +60,17 @@ In beta2, the app sends lightweight expression hints to ESP32:
 - reason
 
 The firmware stores and reports these fields through `pet/state` and `pet/telemetry`. It maps a small subset into existing display behavior, but full native ExpressionState rendering is still future work.
+
+## Daily Stabilization
+
+Beta3 adds:
+
+- bundle/running checks before Music or Spotify AppleScript queries
+- Mac ecosystem health for window title, Music, Spotify and Calendar
+- manual override grace after App, Telegram and Shortcuts actions
+- same-scene, same-song and same-window cooldowns
+- quiet-hours suppression with timeline reasons
+- permission and suppression diagnostics export
 
 ## Timeline
 

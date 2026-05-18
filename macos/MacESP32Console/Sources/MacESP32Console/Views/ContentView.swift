@@ -122,6 +122,7 @@ private struct CompanionHomePanel: View {
                             HomeStatusTile(title: "OLED", value: store.deviceStatus.scene, image: "display")
                             HomeStatusTile(title: "设备", value: store.deviceStatus.online ? "在线" : "离线", image: "dot.radiowaves.left.and.right")
                             HomeStatusTile(title: "锁屏", value: store.deviceStatus.lockState, image: "lock")
+                            HomeStatusTile(title: "生态", value: store.macContext.ecosystemHealth.isHealthy ? "正常" : "需处理", image: "leaf")
                         }
 
                         ExpressionMeterView(expression: store.companionState.expression)
@@ -175,6 +176,7 @@ private struct CompanionHomePanel: View {
                             DeviceFact(title: "窗口", value: store.macContext.windowTitle.isEmpty ? "--" : store.macContext.windowTitle)
                             DeviceFact(title: "音乐", value: store.macContext.nowPlaying.map { "\($0.title) - \($0.artist)" } ?? "--")
                             DeviceFact(title: "日程", value: store.macContext.nextEvent.map { "\($0.title) \($0.time)" } ?? "--")
+                            DeviceFact(title: "权限健康", value: store.macContext.ecosystemHealth.summary)
                         }
                     }
                 }
@@ -422,7 +424,13 @@ private struct DiagnosticsPanel: View {
             GlassPanel {
                 VStack(alignment: .leading, spacing: 12) {
                     PanelTitle("Companion Timeline", systemImage: "timeline.selection")
-                    CompanionTimelineList(events: store.companionTimeline)
+                    Picker("过滤", selection: $store.timelineFilter) {
+                        ForEach(CompanionTimelineFilter.allCases) { filter in
+                            Text(filter.label).tag(filter)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    CompanionTimelineList(events: store.filteredTimeline())
                 }
             }
 
@@ -435,6 +443,11 @@ private struct DiagnosticsPanel: View {
                         DeviceFact(title: "Now Playing", value: store.macContext.nowPlaying.map { "\($0.title) - \($0.artist)" } ?? "--")
                         DeviceFact(title: "下一日程", value: store.macContext.nextEvent.map { "\($0.title) \($0.time)" } ?? "--")
                         DeviceFact(title: "权限状态", value: store.macContext.permissionWarning ?? store.macContext.nextEvent?.permissionWarning ?? "ok")
+                        DeviceFact(title: "窗口标题", value: store.macContext.ecosystemHealth.windowTitle.label)
+                        DeviceFact(title: "Apple Music", value: store.macContext.ecosystemHealth.appleMusic.label)
+                        DeviceFact(title: "Spotify", value: store.macContext.ecosystemHealth.spotify.label)
+                        DeviceFact(title: "Calendar", value: store.macContext.ecosystemHealth.calendar.label)
+                        DeviceFact(title: "生态提示", value: store.macContext.ecosystemHealth.latestWarning.isEmpty ? "ok" : store.macContext.ecosystemHealth.latestWarning)
                     }
                     HStack {
                         Button("显示 App 卡片") {

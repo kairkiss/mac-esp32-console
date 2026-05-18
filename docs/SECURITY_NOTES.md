@@ -6,7 +6,7 @@ Do not commit Wi-Fi passwords, Telegram tokens, DeepSeek keys or OTA tokens. The
 
 ## OTA
 
-v7.0.0-beta2 supports an `X-OTA-Token` shared secret.
+v7.0.0-beta3 supports an `X-OTA-Token` shared secret.
 
 - If no token is configured, `/ota/status` reports `security_level=open_lan_alpha`.
 - If a token is configured, `/ota/status` reports `security_level=token_required`.
@@ -18,6 +18,8 @@ Use OTA only on a trusted local network. If upload fails, the ESP32 should keep 
 ## Setup AP
 
 The setup hotspot should not stay open during normal Wi-Fi/MQTT operation. It opens when Wi-Fi fails, MQTT repeatedly fails, or the user explicitly opens it from the app. The default timeout is 10 minutes.
+
+AP+STA mode can reduce Wi-Fi stability on some routers. Close the setup portal after configuration and avoid leaving it open as a permanent management surface.
 
 ## Telegram
 

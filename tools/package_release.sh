@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/macos/MacESP32Console"
-RAW_VERSION="${1:-7.0.0-beta2}"
+RAW_VERSION="${1:-7.0.0-beta3}"
 VERSION="${RAW_VERSION#v}"
 VERSION_LABEL="v${VERSION}"
 shift || true
@@ -47,8 +47,12 @@ require_contains() {
 require_contains "$ROOT/README.md" 'Current version: `'"$VERSION_LABEL"'`' "README Current version"
 require_contains "$ROOT/esp32/bkb_desk_pet_v6_lite/bkb_desk_pet_v6_lite.ino" 'FW_VERSION = "'"$VERSION_LABEL"'"' "ESP32 FW_VERSION"
 require_contains "$PROJECT/script/build_and_run.sh" 'APP_VERSION="${APP_VERSION:-'"$VERSION_LABEL"'}"' "build_and_run Info.plist version source"
-if [[ ! -f "$ROOT/docs/V7_0_BETA2_PLAN.md" ]]; then
-  warn "docs/V7_0_BETA2_PLAN.md is missing"
+if [[ ! -f "$ROOT/docs/V7_0_BETA3_PLAN.md" ]]; then
+  warn "docs/V7_0_BETA3_PLAN.md is missing"
+fi
+if grep -R "package_release.sh 7\\.0\\.0-\\(alpha\\|beta[0-2]\\)" "$ROOT/README.md" "$ROOT/docs" >/dev/null 2>&1; then
+  echo "stale package_release example found in README/docs" >&2
+  exit 2
 fi
 if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then
   warn "git working tree is not clean"
@@ -107,7 +111,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$VERSION_LABEL</string>
   <key>CFBundleVersion</key>
-  <string>7200</string>
+  <string>7300</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSCalendarsUsageDescription</key>
@@ -128,7 +132,7 @@ PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 
 PLIST_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
 PLIST_BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
 [[ "$PLIST_VERSION" == "$VERSION_LABEL" ]] || { echo "Info.plist version mismatch: $PLIST_VERSION" >&2; exit 2; }
-[[ "$PLIST_BUILD" == "7200" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
+[[ "$PLIST_BUILD" == "7300" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
 [[ "$PLIST_BUNDLE" == "$BUNDLE_ID" ]] || { echo "Info.plist bundle id mismatch: $PLIST_BUNDLE" >&2; exit 2; }
 
 SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -142,13 +146,13 @@ Git commit: ${SHA}
 
 ## Highlights
 
-- Companion Integration Polish for existing beta1 surfaces.
-- Priority-based Orchestrator candidate decisions.
-- Lock, night/quiet-hours and thermal alert fixes.
-- More complete timeline coverage for device, Telegram, Shortcuts, OTA and suppression events.
-- Remaining DisplayKit widgets wired into test/product paths.
-- ESP32 expression hint reporting.
-- Release script validates generated App Info.plist.
+- Daily Companion Stabilization for everyday always-on use.
+- Spotify/Music popup fix before AppleScript queries.
+- Mac ecosystem permission health cards.
+- Anti-spam automation policy and manual override grace.
+- Timeline improvements for permission, suppression and device events.
+- OTA / Setup AP / Telegram / Shortcuts daily-use polish.
+- Release script validates generated App Info.plist and stale release examples.
 
 ## Known Limits
 

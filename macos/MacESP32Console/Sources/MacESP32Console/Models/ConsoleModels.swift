@@ -67,6 +67,34 @@ enum DisplayQueueSource: String, Codable {
     }
 }
 
+enum CompanionTimelineFilter: String, CaseIterable, Identifiable {
+    case all
+    case automation
+    case device
+    case network
+    case telegram
+    case shortcuts
+    case ota
+    case permission
+    case error
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: return "全部"
+        case .automation: return "自动"
+        case .device: return "设备"
+        case .network: return "网络"
+        case .telegram: return "Telegram"
+        case .shortcuts: return "Shortcuts"
+        case .ota: return "OTA"
+        case .permission: return "权限"
+        case .error: return "错误"
+        }
+    }
+}
+
 struct DisplayQueueItem: Identifiable {
     let id = UUID()
     var text: String
@@ -137,7 +165,9 @@ struct DeviceStatusSnapshot {
     var expressionMotion: String { petState["expression_motion"] ?? "--" }
     var expressionReason: String { petState["expression_reason"] ?? "--" }
     var displaySource: String { petState["display_source"] ?? "--" }
+    var lastDisplaySource: String { petState["last_display_source"] ?? displaySource }
     var lastCommandSource: String { petState["last_command_source"] ?? "--" }
+    var lastManualActionAgeMs: String { petState["last_manual_action_age_ms"] ?? "--" }
 
     private static func formatMs(_ text: String) -> String {
         guard let ms = Int(text) else { return text }

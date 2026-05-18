@@ -275,32 +275,32 @@ if (msg.req && reqUrl === "/mac-esp32/shortcut") {
   if (!action) return [null, null, httpJson({ ok: false, error: "missing action" }, 400)];
   node.status({ fill: "blue", shape: "dot", text: `shortcut ${action}` });
   if (action === "wake") {
-    return [[mqtt("bkb/desk1/cmd/device", { v: 1, action: "wake", source }, false)], null, httpJson({ ok: true, message: "OLED wake command sent" })];
+    return [[mqtt("bkb/desk1/cmd/device", { v: 1, action: "wake", source }, false)], null, httpJson({ ok: true, action, needs_app: false, handled_by: "node_red", message: "OLED wake command sent" })];
   }
   if (action === "screen_off") {
-    return [[mqtt("bkb/desk1/cmd/device", { v: 1, action: "screen_off", source }, false)], null, httpJson({ ok: true, message: "OLED screen_off command sent" })];
+    return [[mqtt("bkb/desk1/cmd/device", { v: 1, action: "screen_off", source }, false)], null, httpJson({ ok: true, action, needs_app: false, handled_by: "node_red", message: "OLED screen_off command sent" })];
   }
   if (action === "repair") {
-    return [null, null, httpJson({ ok: false, needs_app: true, message: "Repair is handled by Mac app diagnostics" }, 202)];
+    return [null, null, httpJson({ ok: false, action, needs_app: true, handled_by: "mac_app_required", message: "Repair is handled by Mac app diagnostics" }, 202)];
   }
   if (action === "status") {
     const petState = flow.get("bkb_v6_pet_state") || {};
     const macState = flow.get("bkb_v6_last_state") || {};
-    return [null, null, httpJson({ ok: true, pet_state: petState, mac_state: macState })];
+    return [null, null, httpJson({ ok: true, action, needs_app: false, handled_by: "node_red", message: "Status snapshot returned", pet_state: petState, mac_state: macState })];
   }
   if (action === "text") {
     const text = String(payload.text || "").substring(0, 240);
     if (!text) return [null, null, httpJson({ ok: false, error: "missing text" }, 400)];
-    return [[mqtt("bkb/desk1/cmd/text", { v: 1, text, style: "bubble", duration_ms: 6000, source }, false)], null, httpJson({ ok: true })];
+    return [[mqtt("bkb/desk1/cmd/text", { v: 1, text, style: "bubble", duration_ms: 6000, source }, false)], null, httpJson({ ok: true, action, needs_app: false, handled_by: "node_red", message: "Text command sent" })];
   }
   if (action === "scene") {
     const scene = String(payload.scene || "");
     if (!scene) return [null, null, httpJson({ ok: false, error: "missing scene" }, 400)];
-    return [null, null, httpJson({ ok: false, needs_app: true, message: "This scene requires Mac app DisplayKit rendering", scene }, 202)];
+    return [null, null, httpJson({ ok: false, action, needs_app: true, handled_by: "mac_app_required", message: "This scene requires Mac app DisplayKit rendering", scene }, 202)];
   }
   if (action === "mode") {
     const mode = String(payload.mode || "normal").substring(0, 32);
-    return [[mqtt("bkb/desk1/cmd/device", { v: 1, action: "mode_hint", mode, source }, false)], null, httpJson({ ok: true, mode })];
+    return [null, null, httpJson({ ok: false, action, needs_app: true, handled_by: "mac_app_required", message: "Mode changes are handled by Mac app Companion Orchestrator", mode }, 202)];
   }
   return [null, null, httpJson({ ok: false, error: "unknown action" }, 400)];
 }

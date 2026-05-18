@@ -17,13 +17,12 @@ enum CompanionCopy {
 
     static func telegramHelp() -> String {
         """
-        命令：
-        /status /device /wake /screen_off /repair
-        /mode /mode focus /mode normal
-        /scene dashboard /scene music /scene calendar
-        /music /calendar /quiet 30
-        /auto on /auto off /ota
-        /show 文字 /ask 问题
+        状态：/status /device
+        屏幕：/wake /screen_off /show 文字
+        模式：/mode /mode focus /mode normal /scene dashboard
+        自动化：/quiet 30 /auto on /auto off
+        维护：/repair /ota
+        对话：/ask 问题
         """
     }
 }

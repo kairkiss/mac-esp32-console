@@ -4,7 +4,7 @@ Apple Shortcuts can call the local Node-RED HTTP endpoints to control the OLED.
 
 ## Unified Shortcut Endpoint
 
-Beta1 adds one simple endpoint for Shortcuts:
+Use one local endpoint for Shortcuts:
 
 ```text
 POST http://127.0.0.1:1880/mac-esp32/shortcut
@@ -29,21 +29,26 @@ Supported simple actions:
 { "action": "status", "source": "shortcuts" }
 ```
 
-```json
-{ "action": "mode", "mode": "focus", "source": "shortcuts" }
-```
-
 Complex scene actions can return:
 
 ```json
 {
   "ok": false,
   "needs_app": true,
-  "message": "This scene is rendered by Mac app DisplayKit"
+  "handled_by": "mac_app_required",
+  "message": "This scene requires Mac app DisplayKit rendering"
 }
 ```
 
 This is intentional: Node-RED does not render rich 128x64 bitmap scenes. The Mac app owns DisplayKit rendering.
+
+All responses include:
+
+- `ok`
+- `action`
+- `needs_app`
+- `handled_by`
+- `message`
 
 ## Display Text
 
@@ -90,13 +95,13 @@ POST http://127.0.0.1:1880/bkb/console/device
 Body:
 
 ```json
-{ "v": 1, "action": "wake", "command": "wake", "source": "shortcuts" }
+{ "v": 1, "action": "wake", "source": "shortcuts" }
 ```
 
 ## Screen Off
 
 ```json
-{ "v": 1, "action": "screen_off", "command": "screen_off", "source": "shortcuts" }
+{ "v": 1, "action": "screen_off", "source": "shortcuts" }
 ```
 
 ## Display Mac Dashboard
@@ -131,6 +136,15 @@ POST http://127.0.0.1:1880/bkb/console/scene
 - “让小屏幕睡觉”
 - “显示电脑状态”
 - “打开桌面机器人”
+- “唤醒桌面机器人”
+- “小屏幕显示一句话”
+
+## Common Errors
+
+- `needs_app=true`: this action needs the Mac app because DisplayKit must render a bitmap.
+- `missing action`: the JSON body must include an `action` field.
+- Node-RED offline: start Node-RED and verify `http://127.0.0.1:1880`.
+- Device offline: use `/status` first, then repair from the Mac app.
 
 ## Open the App
 

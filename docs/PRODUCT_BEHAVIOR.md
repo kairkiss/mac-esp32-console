@@ -1,6 +1,6 @@
 # Product Behavior
 
-Mac-ESP32 Console beta2 behaves as a desktop robot rather than a raw engineering panel.
+Mac-ESP32 Console beta3 behaves as a desktop robot rather than a raw engineering panel.
 
 ## Priority
 
@@ -44,4 +44,20 @@ Raw reasons are translated where possible:
 
 ## Manual Override
 
-Manual display, Telegram commands and Shortcuts actions should take precedence over ordinary automatic scenes. Automation can be paused for 30 minutes.
+Manual display, Telegram commands and Shortcuts actions take precedence over ordinary automatic scenes. After a manual action, ordinary coding/music/night automation waits for a 30-second grace window. Automation can also be paused for 30 minutes.
+
+## Anti-spam Policy
+
+- minimum automatic scene interval: 60 seconds
+- same scene cooldown: 90 seconds
+- same song cooldown: 300 seconds
+- same window title cooldown: 180 seconds
+- night ambient cooldown: 20 minutes
+- network error cooldown: 120 seconds
+- thermal alert cooldown: 300 seconds
+
+OTA, thermal alerts and network errors can still interrupt ordinary scenes, but they are also rate-limited to avoid constant flashing.
+
+## Setup AP
+
+The Setup AP should not stay open during normal online operation. Manual AP sessions are time-limited and the UI displays the remaining time. AP+STA mode can reduce Wi-Fi stability on some routers; close the setup portal after configuration.

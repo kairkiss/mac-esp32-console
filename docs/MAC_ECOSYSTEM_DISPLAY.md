@@ -1,6 +1,6 @@
 # Mac Ecosystem Display
 
-v7.0.0-beta2 polishes the OLED from manual-only scene presets toward a humanized Mac companion.
+v7.0.0-beta3 polishes the OLED from manual-only scene presets toward a stable daily humanized Mac companion.
 
 ## Display Model
 
@@ -30,7 +30,7 @@ First-stage presets:
 
 ## Smart Orchestrator
 
-Beta1 adds `CompanionOrchestrator`, which evaluates Mac performance, Mac context, ESP32 state, OTA state, quiet hours and user actions. It produces explainable decisions with reasons and records them in the companion timeline.
+`CompanionOrchestrator` evaluates Mac performance, Mac context, ESP32 state, OTA state, quiet hours and user actions. It produces explainable decisions with reasons and records them in the companion timeline.
 
 ## Display Automation
 
@@ -39,10 +39,12 @@ The macOS app now evaluates automation rules every few seconds:
 - Coding: Terminal, Xcode, VS Code, Cursor, Arduino, Codex and Claude can trigger coding/dashboard scenes with a 60-second cooldown.
 - Music: Apple Music or Spotify track changes can trigger the music scene.
 - Calendar: the next event within 15 minutes can trigger a calendar reminder once.
-- Night/dreamcore: after 23:00 while active, the app can send a quiet ambient scene every 20 minutes.
+- Night/dreamcore: after 23:30 while active, the app can send a quiet ambient scene every 20 minutes.
 - Network error: non-`ok` device network reasons can trigger a network error scene if the ESP32 is reachable.
 
-Priority order is: OTA/network alert > manual > calendar/meeting > coding/music > ambient.
+Priority order is: thermal alert > OTA > network alert > manual > calendar/meeting > coding/music > ambient.
+
+Beta3 also applies anti-spam rules: minimum automatic interval, manual override grace, same-song cooldown and same-window cooldown.
 
 Each preset has an id, title, mood hint, duration, priority, source, render strategy, and preview string.
 
@@ -66,7 +68,7 @@ First-stage providers:
 - Calendar provider uses EventKit read-only access for the next 24-hour event.
 - Reminders provider is currently a placeholder.
 
-Failures return nil or short diagnostics. They should not block the control console.
+Failures return nil or short diagnostics. They should not block the control console. Music and Spotify are checked by bundle id before AppleScript so a missing Spotify install does not trigger the macOS “Where is Spotify?” locator dialog.
 
 ## Design Boundary
 

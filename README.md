@@ -23,7 +23,7 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 中文简介：这是一个本地优先的 Mac 桌面状态屏 / ESP32 桌宠项目。Mac 负责采集状态和处理高级逻辑，Node-RED 负责状态编排与 HTTP API，MQTT 负责通信，ESP32 负责本地表情引擎、OLED 渲染、设备状态与 failsafe。
 
-Current version: `v7.0.0-beta2`
+Current version: `v7.0.0-beta3`
 
 ---
 
@@ -77,7 +77,7 @@ The app includes an in-app diagnostics page and a terminal doctor script:
 
 It checks Mosquitto, Node-RED, Hammerspoon, Mac telemetry script, console endpoints, ESP32 status and local network IP candidates.
 
-### v7.0.0-beta2 additions
+### v7.0.0-beta3 additions
 
 - Product Mode / 人性化产品模式，把工具面板组织成桌面机器人首页。
 - Smart Orchestrator / 智能调度器，统一 Mac 状态、Apple Context、设备状态、Telegram、Shortcuts、OTA 和 quiet hours。
@@ -89,11 +89,12 @@ It checks Mosquitto, Node-RED, Hammerspoon, Mac telemetry script, console endpoi
 - Human-readable error states / 人类可读错误状态。
 - Companion Home / 产品化首页。
 - Companion Integration Polish: priority candidates, lock/night/thermal fixes, richer timeline coverage, ESP32 expression hints, and release validation polish.
+- Daily Companion Stabilization: fixed Spotify/Music AppleScript location prompts, added Mac ecosystem permission health, anti-spam automation policy, manual override grace, richer permission/suppression timeline, and OTA/Setup AP/Telegram/Shortcuts daily-use polish.
 
 See:
 
 ```text
-docs/V7_0_BETA2_PLAN.md
+docs/V7_0_BETA3_PLAN.md
 docs/PRODUCT_BEHAVIOR.md
 docs/HUMANIZED_COMPANION.md
 docs/OTA_UPDATE.md
@@ -301,7 +302,7 @@ This project is designed to run mainly on your own Mac and local network. Keep l
 A release may include source tag, release notes and a packaged macOS app zip if locally buildable.
 
 ```sh
-./tools/package_release.sh 7.0.0-beta2
+./tools/package_release.sh 7.0.0-beta3
 ```
 
 ---

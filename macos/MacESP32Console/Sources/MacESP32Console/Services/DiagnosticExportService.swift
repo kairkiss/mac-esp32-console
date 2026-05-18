@@ -16,7 +16,12 @@ struct DiagnosticExportService {
         automationRules: [[String: Any]],
         currentMacIPHint: String,
         autoSceneEnabled: Bool,
-        quietUntil: Date?
+        quietUntil: Date?,
+        ecosystemHealth: MacEcosystemHealth,
+        companionPolicy: [String: Any],
+        suppressionSummary: [String: Any],
+        lastManualActionAt: Date?,
+        latestSuppressionReason: String
     ) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -33,6 +38,10 @@ struct DiagnosticExportService {
         try writeJSON(["events": displayEvents.map(\.dictionary)], to: folder.appendingPathComponent("display_timeline.json"))
         try writeJSON(otaStatus.dictionary, to: folder.appendingPathComponent("ota_status.json"))
         try writeJSON(["rules": automationRules], to: folder.appendingPathComponent("automation_rules.json"))
+        try writeJSON(ecosystemHealth.dictionary, to: folder.appendingPathComponent("permission_health.json"))
+        try writeJSON(ecosystemHealth.dictionary, to: folder.appendingPathComponent("mac_ecosystem_health.json"))
+        try writeJSON(companionPolicy, to: folder.appendingPathComponent("companion_policy.json"))
+        try writeJSON(suppressionSummary, to: folder.appendingPathComponent("suppression_summary.json"))
         try appLogs.joined(separator: "\n").write(to: folder.appendingPathComponent("app_logs.txt"), atomically: true, encoding: .utf8)
         try telegramLogs.map(\.text).joined(separator: "\n").write(to: folder.appendingPathComponent("telegram_logs.txt"), atomically: true, encoding: .utf8)
         try """
@@ -40,7 +49,7 @@ struct DiagnosticExportService {
 
         Generated: \(Date())
         Git SHA: \(gitSHA())
-        App version: v7.0.0-beta2
+        App version: v7.0.0-beta3
         Firmware: \(deviceStatus.firmware)
         Device IP: \(deviceStatus.ip)
         Network reason: \(deviceStatus.networkReason)
@@ -50,6 +59,9 @@ struct DiagnosticExportService {
         Current Mac IP hint: \(currentMacIPHint.isEmpty ? "unknown" : currentMacIPHint)
         Auto scene enabled: \(autoSceneEnabled)
         Quiet until: \(quietUntil?.description ?? "none")
+        Last manual action age: \(lastManualActionAt.map { "\(Int(Date().timeIntervalSince($0)))s" } ?? "none")
+        Latest suppression reason: \(latestSuppressionReason.isEmpty ? "none" : latestSuppressionReason)
+        Latest permission warning: \(ecosystemHealth.latestWarning.isEmpty ? "none" : ecosystemHealth.latestWarning)
         Recent error: \(companionState.lastError.isEmpty ? "none" : companionState.lastError)
         Latest timeline error: \(companionTimeline.first(where: { $0.severity == .error })?.detail ?? "none")
 
@@ -157,7 +169,8 @@ private extension MacContextSnapshot {
             "permission_warning": permissionWarning ?? NSNull(),
             "source": source,
             "now_playing": nowPlaying?.dictionary ?? NSNull(),
-            "next_event": nextEvent?.dictionary ?? NSNull()
+            "next_event": nextEvent?.dictionary ?? NSNull(),
+            "ecosystem_health": ecosystemHealth.dictionary
         ]
     }
 }

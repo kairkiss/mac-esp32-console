@@ -10,6 +10,15 @@ struct CompanionPolicy {
     var quietAllowsCriticalAlerts = true
     var quietAllowsManualActions = true
     var quietAllowsOTA = true
+    var minimumAutoSceneIntervalSec: TimeInterval = 60
+    var manualOverrideGraceSec: TimeInterval = 30
+    var sameSceneCooldownSec: TimeInterval = 90
+    var sameSongCooldownSec: TimeInterval = 300
+    var sameWindowCooldownSec: TimeInterval = 180
+    var nightAmbientCooldownSec: TimeInterval = 1200
+    var networkErrorCooldownSec: TimeInterval = 120
+    var thermalAlertCooldownSec: TimeInterval = 300
+    var lastManualActionAt: Date?
     var pausedUntil: Date?
     var enabledRules: Set<String>
 }
@@ -26,6 +35,7 @@ struct CompanionOrchestrator {
     private var lastDecisionAt: [String: Date] = [:]
     private var lastTrackKey = ""
     private var lastCalendarKey = ""
+    private var lastAutoSceneAt = Date.distantPast
     private(set) var lastSuppressionEvents: [CompanionTimelineEvent] = []
 
     mutating func decide(
@@ -49,12 +59,20 @@ struct CompanionOrchestrator {
         let quiet = policy.quietHoursEnabled && isQuietHours(now, policy: policy)
         var available: [CandidateDecision] = []
         for candidate in candidates {
+            if candidate.priority < 90, let lastManual = policy.lastManualActionAt, now.timeIntervalSince(lastManual) < policy.manualOverrideGraceSec, !force {
+                lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: candidate.mode, title: "手动操作保护窗口", detail: "\(candidate.mode.title) 被手动操作保护窗口抑制", severity: .info))
+                continue
+            }
+            if candidate.priority < 90, now.timeIntervalSince(lastAutoSceneAt) < policy.minimumAutoSceneIntervalSec, !force {
+                lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: candidate.mode, title: "自动场景最小间隔", detail: "\(candidate.mode.title) 等待 \(Int(policy.minimumAutoSceneIntervalSec)) 秒间隔", severity: .info))
+                continue
+            }
             if quiet && candidate.quietSuppressible && !force {
                 lastSuppressionEvents.append(.init(source: .automation, kind: .quietSuppressed, mode: candidate.mode, title: "夜间安静策略抑制", detail: "\(candidate.mode.title)：\(candidate.reason)", severity: .warning))
                 continue
             }
             if !force, let last = lastDecisionAt[candidate.cooldownKey], now.timeIntervalSince(last) < candidate.cooldown {
-                lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: candidate.mode, title: "自动场景冷却中", detail: "\(candidate.mode.title)：\(candidate.reason)", severity: .info))
+                lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: candidate.mode, title: cooldownTitle(for: candidate), detail: "\(candidate.mode.title)：\(candidate.reason)", severity: .info))
                 continue
             }
             available.append(candidate)
@@ -66,6 +84,9 @@ struct CompanionOrchestrator {
             lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: candidate.mode, title: "低优先级场景被抑制", detail: "\(candidate.mode.title) 被 \(winner.mode.title) 抑制", severity: .info))
         }
         lastDecisionAt[winner.cooldownKey] = now
+        if winner.priority < 90 {
+            lastAutoSceneAt = now
+        }
         if winner.mode == .music, let playing = context.nowPlaying {
             lastTrackKey = "\(playing.sourceApp)|\(playing.title)|\(playing.artist)"
         }
@@ -91,13 +112,13 @@ struct CompanionOrchestrator {
     ) -> [CandidateDecision] {
         var output: [CandidateDecision] = []
         if let temp = performance.tempC, temp >= 75 {
-            output.append(.widget(.thermalAlert(temp: temp), mode: .thermalAlert, priority: 100, reason: "CPU \(temp)C / 请检查散热", cooldown: 300, quietSuppressible: false))
+            output.append(.widget(.thermalAlert(temp: temp), mode: .thermalAlert, priority: 100, reason: "CPU \(temp)C / 请检查散热", cooldown: policy.thermalAlertCooldownSec, quietSuppressible: false))
         }
         if isOTAWorking {
             output.append(.scene(.ota, priority: 95, reason: "OTA 正在进行", cooldown: 15, quietSuppressible: false))
         }
         if device.online, device.networkReason != "ok", device.networkReason != "--" {
-            output.append(.scene(.networkError, priority: 90, reason: CompanionCopy.network(device.networkReason), cooldown: 60, quietSuppressible: false))
+            output.append(.scene(.networkError, priority: 90, reason: CompanionCopy.network(device.networkReason), cooldown: policy.networkErrorCooldownSec, quietSuppressible: false))
         }
         if device.macLocked || performance.idleS > 20 * 60 {
             output.append(.scene(.sleep, priority: 45, reason: device.macLocked ? "Mac 已锁屏" : "Mac 长时间未操作", cooldown: 600, quietSuppressible: false))
@@ -110,16 +131,18 @@ struct CompanionOrchestrator {
             }
         }
         if policy.enabledRules.contains("coding"), isDeveloperApp(context.app) {
-            output.append(.widget(.focusTimer, mode: .coding, priority: 55, reason: "前台 App 是 \(context.app)", cooldown: 60, quietSuppressible: true))
+            if !context.windowTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                output.append(.widget(.focusTimer, mode: .coding, priority: 55, reason: "前台 App 是 \(context.app) / \(context.windowTitle)", cooldown: policy.sameWindowCooldownSec, quietSuppressible: true))
+            }
         }
         if policy.enabledRules.contains("music"), let playing = context.nowPlaying, playing.isPlaying {
             let key = "\(playing.sourceApp)|\(playing.title)|\(playing.artist)"
             if force || key != lastTrackKey {
-                output.append(.scene(.music, priority: 50, reason: "\(playing.sourceApp)：\(playing.title)", cooldown: 30, quietSuppressible: true))
+                output.append(.scene(.music, priority: 50, reason: "\(playing.sourceApp)：\(playing.title)", cooldown: policy.sameSongCooldownSec, quietSuppressible: true))
             }
         }
         if policy.enabledRules.contains("night"), isQuietHours(now, policy: policy), performance.idleS < 60, device.screenOn == "true" {
-            output.append(.scene(.night, priority: 40, reason: "深夜仍在使用 Mac", cooldown: 20 * 60, quietSuppressible: false))
+            output.append(.scene(.night, priority: 40, reason: "深夜仍在使用 Mac", cooldown: policy.nightAmbientCooldownSec, quietSuppressible: false))
         }
         return output
     }
@@ -149,6 +172,17 @@ struct CompanionOrchestrator {
             return minuteOfDay >= start && minuteOfDay < end
         }
         return minuteOfDay >= start || minuteOfDay < end
+    }
+
+    private func cooldownTitle(for candidate: CandidateDecision) -> String {
+        switch candidate.mode {
+        case .music: return "同一首歌冷却中"
+        case .coding: return "同一窗口冷却中"
+        case .night: return "夜间提示冷却中"
+        case .networkError: return "网络错误冷却中"
+        case .thermalAlert: return "温度提醒冷却中"
+        default: return "同一场景冷却中"
+        }
     }
 }
 

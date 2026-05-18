@@ -7,6 +7,7 @@ struct MacContextSnapshot {
     var source: String = "NSWorkspace"
     var nowPlaying: NowPlayingSnapshot?
     var nextEvent: CalendarEventSnapshot?
+    var ecosystemHealth = MacEcosystemHealth()
     var updatedAt = Date()
 }
 
