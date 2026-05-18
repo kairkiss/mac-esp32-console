@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/macos/MacESP32Console"
-RAW_VERSION="${1:-7.0.0-beta3}"
+RAW_VERSION="${1:-7.0.0-rc1}"
 VERSION="${RAW_VERSION#v}"
 VERSION_LABEL="v${VERSION}"
 shift || true
@@ -47,10 +47,15 @@ require_contains() {
 require_contains "$ROOT/README.md" 'Current version: `'"$VERSION_LABEL"'`' "README Current version"
 require_contains "$ROOT/esp32/bkb_desk_pet_v6_lite/bkb_desk_pet_v6_lite.ino" 'FW_VERSION = "'"$VERSION_LABEL"'"' "ESP32 FW_VERSION"
 require_contains "$PROJECT/script/build_and_run.sh" 'APP_VERSION="${APP_VERSION:-'"$VERSION_LABEL"'}"' "build_and_run Info.plist version source"
-if [[ ! -f "$ROOT/docs/V7_0_BETA3_PLAN.md" ]]; then
-  warn "docs/V7_0_BETA3_PLAN.md is missing"
+if [[ ! -f "$ROOT/docs/V7_0_RC1_PLAN.md" ]]; then
+  warn "docs/V7_0_RC1_PLAN.md is missing"
 fi
-if grep -R "package_release.sh 7\\.0\\.0-\\(alpha\\|beta[0-2]\\)" "$ROOT/README.md" "$ROOT/docs" >/dev/null 2>&1; then
+for required_doc in INSTALL.md FIRST_RUN.md DAILY_USE.md TROUBLESHOOTING.md RELEASE_CHECKLIST.md TELEGRAM.md SECURITY_NOTES.md OTA_UPDATE.md SHORTCUTS_INTEGRATION.md; do
+  if [[ ! -f "$ROOT/docs/$required_doc" ]]; then
+    warn "docs/$required_doc is missing"
+  fi
+done
+if grep -R "package_release.sh 7\\.0\\.0-\\(alpha\\|beta\\)" "$ROOT/README.md" "$ROOT/docs" >/dev/null 2>&1; then
   echo "stale package_release example found in README/docs" >&2
   exit 2
 fi
@@ -111,7 +116,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$VERSION_LABEL</string>
   <key>CFBundleVersion</key>
-  <string>7300</string>
+  <string>8001</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSCalendarsUsageDescription</key>
@@ -124,15 +129,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-rm -f "$ZIP" "$NOTES"
-(cd "$BUILD_ROOT" && ditto -c -k --sequesterRsrc --keepParent "$APP_NAME.app" "$ZIP")
-
 PLIST="$APP/Contents/Info.plist"
 PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
 PLIST_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
 PLIST_BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
 [[ "$PLIST_VERSION" == "$VERSION_LABEL" ]] || { echo "Info.plist version mismatch: $PLIST_VERSION" >&2; exit 2; }
-[[ "$PLIST_BUILD" == "7300" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
+[[ "$PLIST_BUILD" == "8001" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
 [[ "$PLIST_BUNDLE" == "$BUNDLE_ID" ]] || { echo "Info.plist bundle id mismatch: $PLIST_BUNDLE" >&2; exit 2; }
 
 SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -146,13 +148,12 @@ Git commit: ${SHA}
 
 ## Highlights
 
-- Daily Companion Stabilization for everyday always-on use.
-- Spotify/Music popup fix before AppleScript queries.
-- Mac ecosystem permission health cards.
-- Anti-spam automation policy and manual override grace.
-- Timeline improvements for permission, suppression and device events.
-- OTA / Setup AP / Telegram / Shortcuts daily-use polish.
-- Release script validates generated App Info.plist and stale release examples.
+- Product Release Candidate for daily use.
+- Clearer Home status, next-step guidance and daily behavior summary.
+- First-run, install, daily-use, troubleshooting and release-checklist docs.
+- Safer diagnostics and release package with install notes.
+- OTA / Telegram / Shortcuts / Setup AP copy tightened for non-developer use.
+- Release script validates generated App Info.plist, docs and stale release examples.
 
 ## Known Limits
 
@@ -165,6 +166,22 @@ Git commit: ${SHA}
 
 Read \`docs/OTA_UPDATE.md\` and \`docs/SECURITY_NOTES.md\` before uploading firmware.
 NOTES
+
+PACKAGE="$BUILD_ROOT/Mac-ESP32-Console-${VERSION_LABEL}"
+mkdir -p "$PACKAGE/docs"
+cp -R "$APP" "$PACKAGE/"
+cp "$NOTES" "$PACKAGE/RELEASE_NOTES_${VERSION_LABEL}.md"
+cp "$ROOT/README.md" "$PACKAGE/README.md"
+cp "$ROOT/docs/INSTALL.md" "$PACKAGE/INSTALL.md"
+cp "$ROOT/docs/FIRST_RUN.md" "$PACKAGE/FIRST_RUN.md"
+cp "$ROOT/docs/DAILY_USE.md" "$PACKAGE/DAILY_USE.md"
+cp "$ROOT/docs/TROUBLESHOOTING.md" "$PACKAGE/TROUBLESHOOTING.md"
+cp "$ROOT/docs/RELEASE_CHECKLIST.md" "$PACKAGE/RELEASE_CHECKLIST.md"
+cp "$ROOT/docs/TELEGRAM.md" "$PACKAGE/TELEGRAM.md"
+cp "$ROOT/docs/OTA_UPDATE.md" "$ROOT/docs/SECURITY_NOTES.md" "$ROOT/docs/SHORTCUTS_INTEGRATION.md" "$PACKAGE/docs/"
+
+rm -f "$ZIP"
+(cd "$BUILD_ROOT" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$PACKAGE")" "$ZIP")
 
 echo "$ZIP"
 echo "$NOTES"

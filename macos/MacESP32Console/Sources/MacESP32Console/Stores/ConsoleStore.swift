@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
+    let appVersion = "v7.0.0-rc1"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -69,6 +70,7 @@ final class ConsoleStore: ObservableObject {
     @Published var companionTimeline: [CompanionTimelineEvent] = []
     @Published var timelineFilter: CompanionTimelineFilter = .all
     @Published var manualCompanionMode: CompanionMode?
+    @Published var lastShortcutAction = "none"
 
     @Published var logs: [String] = []
 
@@ -86,6 +88,7 @@ final class ConsoleStore: ObservableObject {
     private var hasSeenEcosystemHealth = false
     private var lastManualActionAt: Date?
     private var latestSuppressionReason = ""
+    private var otaStatusCheckedAt = Date.distantPast
 
     init() {
         let defaults = UserDefaults.standard
@@ -140,6 +143,7 @@ final class ConsoleStore: ObservableObject {
                 await self?.refreshPerformance()
                 await self?.refreshMacContext()
                 await self?.refreshDeviceStatus()
+                await self?.queryOTAStatusIfNeeded()
                 await self?.checkMacIPDrift()
                 await self?.evaluateCompanionAutomation()
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -228,6 +232,12 @@ final class ConsoleStore: ObservableObject {
                 updatedAt: Date()
             )
         }
+    }
+
+    private func queryOTAStatusIfNeeded() async {
+        guard deviceStatus.online else { return }
+        guard otaStatus.securityLevel == "not_checked" || Date().timeIntervalSince(otaStatusCheckedAt) > 180 else { return }
+        await queryOTAStatus(recordTimelineEvent: false)
     }
 
     func clearDisplayQueue() {
@@ -400,6 +410,16 @@ final class ConsoleStore: ObservableObject {
         let summary = """
         # Mac-ESP32 Device Status
 
+        ## App
+        - Version: \(appVersion)
+        - Companion Mode: \(companionState.mode.rawValue)
+        - Decision: \(companionState.lastDecisionTitle)
+        - Reason: \(companionState.lastDecisionReason)
+        - Auto Scene: \(displayAutomationEnabled)
+        - Telegram Running: \(isTelegramRunning)
+        - Last Error: \(latestWarningOrError())
+
+        ## ESP32
         - Online: \(deviceStatus.online)
         - Firmware: \(deviceStatus.firmware)
         - IP: \(deviceStatus.ip)
@@ -414,6 +434,29 @@ final class ConsoleStore: ObservableObject {
         - Fan: \(deviceStatus.fanPct)%
         - Temp Seen: \(deviceStatus.tempSeen)
         - Last Mac State Age: \(deviceStatus.lastMacStateAgeMs) ms
+        - Last Display Source: \(deviceStatus.lastDisplaySource)
+        - Last Command Source: \(deviceStatus.lastCommandSource)
+        - Last Manual Action Age: \(deviceStatus.lastManualActionAgeMs) ms
+        - Config Portal: \(deviceStatus.configPortal)
+        - Config Portal Reason: \(deviceStatus.configPortalReason)
+        - Config Portal Age: \(deviceStatus.configPortalAgeLabel)
+        - Config Portal Timeout: \(deviceStatus.configPortalTimeoutLabel)
+
+        ## OTA
+        - FW Version: \(otaStatus.fwVersion)
+        - Supported: \(otaStatus.otaSupported)
+        - Security: \(otaStatus.securityLevel)
+        - Last Result: \(otaStatus.lastOTAResult)
+        - Last Error: \(otaStatus.lastOTAError)
+
+        ## Mac Ecosystem
+        - App: \(macContext.app)
+        - Window: \(macContext.windowTitle)
+        - Health: \(macContext.ecosystemHealth.summary)
+        - Current Mac IP Hint: \(currentMacIPHint)
+
+        ## Daily Summary
+        \(dailyBehaviorSummary())
         """
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(summary, forType: .string)
@@ -711,6 +754,61 @@ final class ConsoleStore: ObservableObject {
         }
     }
 
+    func homeStatusMessage() -> String {
+        if !deviceStatus.online { return "ESP32 离线，需要修复连接。" }
+        if deviceStatus.networkReason != "ok", deviceStatus.networkReason != "--" {
+            return CompanionCopy.network(deviceStatus.networkReason)
+        }
+        if !macContext.ecosystemHealth.isHealthy {
+            return "桌面机器人可用，但 Mac 生态权限有提示。"
+        }
+        if !isTelegramConfiguredSafely {
+            return "桌面机器人运行正常。Telegram 还未完成安全绑定。"
+        }
+        if otaStatus.securityLevel == "open_lan_alpha" || otaStatus.securityLevel == "not_checked" {
+            return "桌面机器人运行正常。建议检查 OTA Token。"
+        }
+        return "桌面机器人运行正常。"
+    }
+
+    func nextStepSuggestion() -> String {
+        if !deviceStatus.online { return "去“设备与配网”页点击“一键修复”，必要时打开 Setup AP 重新写入 Wi-Fi 和 Mac IP。" }
+        if !currentMacIPHint.isEmpty, currentMacIPHint != macMqttHost { return "检测到 Mac IP 可能变化，建议点击“使用当前 Mac IP”。" }
+        if deviceStatus.networkReason == "mqtt_failed" { return "MQTT 连不上 Mac，建议检查 Mosquitto、Node-RED 和 MQTT_HOST。" }
+        if deviceStatus.networkReason == "mac_stale" { return "Mac 状态心跳过期，建议检查 Node-RED flow 和 macbrain_status 脚本。" }
+        if macContext.ecosystemHealth.calendar == .denied || macContext.ecosystemHealth.calendar == .restricted { return "日历未授权。去系统设置授权 Calendar，或忽略日程功能。" }
+        if macContext.ecosystemHealth.windowTitle == .needsAccessibilityPermission || macContext.ecosystemHealth.windowTitle == .appleScriptDenied { return "窗口标题受限。去系统设置允许辅助功能/自动化权限。" }
+        if !isTelegramConfiguredSafely { return "Telegram 未绑定 chat_id。去 Telegram 设置填入允许的 chat_id。" }
+        if otaStatus.securityLevel == "open_lan_alpha" || otaStatus.securityLevel == "not_checked" { return "建议在“设备与 OTA”里查询 OTA 状态并设置 OTA Token。" }
+        if deviceStatus.configPortal == "true" { return "配置热点仍开启。确认配网完成后关闭 Setup AP。" }
+        return "无需操作。保持 App、Node-RED、MQTT 和 ESP32 常驻即可。"
+    }
+
+    var isTelegramConfiguredSafely: Bool {
+        let allowed = telegramAllowedChatId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !telegramToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (!allowed.isEmpty || telegramAllowAllChatsForTesting)
+    }
+
+    func latestWarningOrError() -> String {
+        if let event = companionTimeline.first(where: { $0.severity == .error || $0.severity == .warning }) {
+            return "\(event.title)：\(event.detail)"
+        }
+        return "none"
+    }
+
+    func dailyBehaviorSummary() -> String {
+        let cutoff = Date().addingTimeInterval(-3600)
+        let events = companionTimeline.filter { $0.date >= cutoff }
+        let auto = events.filter { $0.kind == .automationDecision }.count
+        let suppressed = events.filter { $0.kind == .automationSuppressed || $0.kind == .quietSuppressed }.count
+        let errors = events.filter { $0.severity == .error }.count
+        let oled = displayEvents.filter { $0.date >= cutoff }.count
+        let telegram = events.filter { $0.source == .telegram }.count
+        let network = events.filter { $0.source == .network }.count
+        let permission = events.filter { $0.source == .permission && ($0.severity == .warning || $0.severity == .error) }.count
+        return "过去 1 小时：自动场景 \(auto) 次，抑制 \(suppressed) 次，错误 \(errors) 次，OLED 点亮 \(oled) 次，Telegram \(telegram) 次，网络变化 \(network) 次，权限提示 \(permission) 次。"
+    }
+
     private func observeDeviceStateChange() {
         if lastNetworkReason.isEmpty {
             lastNetworkReason = deviceStatus.networkReason
@@ -804,7 +902,7 @@ final class ConsoleStore: ObservableObject {
         return max(0, Int(Date().timeIntervalSince(lastManualActionAt)))
     }
 
-    func queryOTAStatus() async {
+    func queryOTAStatus(recordTimelineEvent: Bool = true) async {
         guard deviceStatus.online else {
             otaMessage = "ESP32 离线，无法查询 OTA"
             return
@@ -813,13 +911,18 @@ final class ConsoleStore: ObservableObject {
         defer { isOTAWorking = false }
         do {
             otaStatus = try await ESP32DirectClient(host: deviceStatus.ip).fetchOTAStatus()
+            otaStatusCheckedAt = Date()
             otaMessage = otaStatus.otaSupported ? "OTA 可用，安全级别：\(otaStatus.securityLevel)" : "OTA 不可用：\(otaStatus.reason)"
             log("OTA status: \(otaMessage)")
-            recordTimeline(source: .ota, kind: .otaProgress, mode: .ota, title: "OTA 状态查询", detail: otaMessage, severity: otaStatus.otaSupported ? .info : .warning)
+            if recordTimelineEvent {
+                recordTimeline(source: .ota, kind: .otaProgress, mode: .ota, title: "OTA 状态查询", detail: otaMessage, severity: otaStatus.otaSupported ? .info : .warning)
+            }
         } catch {
             otaMessage = "OTA 查询失败：\(error.localizedDescription)"
             log(otaMessage)
-            recordTimeline(source: .ota, kind: .otaFailed, mode: .ota, title: "OTA 状态查询失败", detail: error.localizedDescription, severity: .error)
+            if recordTimelineEvent {
+                recordTimeline(source: .ota, kind: .otaFailed, mode: .ota, title: "OTA 状态查询失败", detail: error.localizedDescription, severity: .error)
+            }
         }
     }
 

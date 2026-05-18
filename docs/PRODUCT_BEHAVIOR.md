@@ -1,6 +1,6 @@
 # Product Behavior
 
-Mac-ESP32 Console beta3 behaves as a desktop robot rather than a raw engineering panel.
+Mac-ESP32 Console rc1 behaves as a desktop robot rather than a raw engineering panel.
 
 ## Priority
 
@@ -61,3 +61,14 @@ OTA, thermal alerts and network errors can still interrupt ordinary scenes, but 
 ## Setup AP
 
 The Setup AP should not stay open during normal online operation. Manual AP sessions are time-limited and the UI displays the remaining time. AP+STA mode can reduce Wi-Fi stability on some routers; close the setup portal after configuration.
+
+## Home Guidance
+
+Home should tell the user:
+
+- whether the robot is healthy
+- why the current scene is visible
+- what the next recommended action is
+- whether permissions, Telegram or OTA need attention
+
+If there is no action required, Home should say `桌面机器人运行正常。`

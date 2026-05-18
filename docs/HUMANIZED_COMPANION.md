@@ -48,7 +48,7 @@ The app computes:
 - motion
 - reason
 
-In beta3, the app sends lightweight expression hints to ESP32 and adds daily-use stabilization:
+In rc1, the app sends lightweight expression hints to ESP32 and adds product release-candidate guidance:
 
 - mode
 - mood
@@ -63,7 +63,7 @@ The firmware stores and reports these fields through `pet/state` and `pet/teleme
 
 ## Daily Stabilization
 
-Beta3 adds:
+RC1 keeps beta3 stabilization and adds:
 
 - bundle/running checks before Music or Spotify AppleScript queries
 - Mac ecosystem health for window title, Music, Spotify and Calendar
@@ -71,6 +71,8 @@ Beta3 adds:
 - same-scene, same-song and same-window cooldowns
 - quiet-hours suppression with timeline reasons
 - permission and suppression diagnostics export
+- Home next-step guidance and one-hour behavior summary
+- first-run and troubleshooting docs for non-developer setup
 
 ## Timeline
 

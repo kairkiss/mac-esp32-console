@@ -106,6 +106,11 @@ private struct CompanionHomePanel: View {
                                 Text(store.companionState.mode.subtitle)
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
+                                HStack {
+                                    StatusPill(text: store.appVersion, isOn: true)
+                                    StatusPill(text: store.displayAutomationEnabled ? "自动场景开启" : "自动场景关闭", isOn: store.displayAutomationEnabled)
+                                    StatusPill(text: store.isTelegramRunning ? "Telegram 运行中" : "Telegram 未运行", isOn: store.isTelegramRunning)
+                                }
                             }
                             Spacer()
                             Image(systemName: "robot")
@@ -123,6 +128,7 @@ private struct CompanionHomePanel: View {
                             HomeStatusTile(title: "设备", value: store.deviceStatus.online ? "在线" : "离线", image: "dot.radiowaves.left.and.right")
                             HomeStatusTile(title: "锁屏", value: store.deviceStatus.lockState, image: "lock")
                             HomeStatusTile(title: "生态", value: store.macContext.ecosystemHealth.isHealthy ? "正常" : "需处理", image: "leaf")
+                            HomeStatusTile(title: "OTA", value: store.otaStatus.securityLevel, image: "arrow.triangle.2.circlepath")
                         }
 
                         ExpressionMeterView(expression: store.companionState.expression)
@@ -133,17 +139,23 @@ private struct CompanionHomePanel: View {
                     PreviewCanvasView(image: store.bitmap.previewImage)
                     GlassPanel {
                         VStack(alignment: .leading, spacing: 10) {
-                            PanelTitle("最近决策", systemImage: "brain.head.profile")
-                            Text(store.companionState.lastDecisionTitle)
+                            PanelTitle("当前状态", systemImage: "brain.head.profile")
+                            Text(store.homeStatusMessage())
                                 .font(.title3.weight(.semibold))
-                            Text(store.companionState.lastDecisionReason)
+                            Text(store.nextStepSuggestion())
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(3)
-                            if !store.companionState.lastError.isEmpty {
-                                Text(store.companionState.lastError)
+                            Text("最近决策：\(store.companionState.lastDecisionTitle) · \(store.companionState.lastDecisionReason)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                            let warning = store.latestWarningOrError()
+                            if warning != "none" {
+                                Text(warning)
                                     .font(.caption)
                                     .foregroundStyle(.orange)
+                                    .lineLimit(2)
                             }
                         }
                     }
@@ -186,6 +198,18 @@ private struct CompanionHomePanel: View {
                         PanelTitle("最近事件", systemImage: "timeline.selection")
                         CompanionTimelineList(events: Array(store.companionTimeline.prefix(5)))
                     }
+                }
+            }
+
+            GlassPanel {
+                VStack(alignment: .leading, spacing: 10) {
+                    PanelTitle("日用行为摘要", systemImage: "chart.bar.xaxis")
+                    Text(store.dailyBehaviorSummary())
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Text("如果抑制次数明显高于自动场景次数，说明防刷屏策略正在工作；如果错误次数增加，优先看“诊断与向导”。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -612,8 +636,10 @@ private struct SetupWizardView: View {
             TabView(selection: $step) {
                 WizardNodeRedStep(store: store).tag(0)
                 WizardNetworkStep(store: store).tag(1)
-                WizardAIAndTelegramStep(store: store).tag(2)
-                WizardFinishStep(store: store).tag(3)
+                WizardPermissionsStep(store: store).tag(2)
+                WizardAIAndTelegramStep(store: store).tag(3)
+                WizardOTAStep(store: store).tag(4)
+                WizardFinishStep(store: store).tag(5)
             }
             .tabViewStyle(.automatic)
             .padding(24)
@@ -621,14 +647,14 @@ private struct SetupWizardView: View {
             Divider()
 
             HStack {
-                Text("\(step + 1) / 4")
+                Text("\(step + 1) / 6")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("上一步") { step = max(0, step - 1) }
                     .disabled(step == 0)
-                Button(step == 3 ? "完成" : "下一步") {
-                    if step == 3 {
+                Button(step == 5 ? "完成" : "下一步") {
+                    if step == 5 {
                         store.finishSetupWizard()
                     } else {
                         step += 1
@@ -645,7 +671,9 @@ private struct SetupWizardView: View {
         switch step {
         case 0: return "确认 Node-RED 和本机服务"
         case 1: return "配置 Wi-Fi、MQTT 和 ESP32"
-        case 2: return "配置 DeepSeek 和 Telegram"
+        case 2: return "检查 Mac 生态权限"
+        case 3: return "配置 DeepSeek 和 Telegram"
+        case 4: return "确认 OTA 更新入口"
         default: return "运行诊断并完成"
         }
     }
@@ -698,8 +726,61 @@ private struct WizardNetworkStep: View {
                     }
                 }
             }
+            HStack {
+                Button {
+                    Task { await store.refreshDeviceStatus() }
+                } label: {
+                    Label("检查 ESP32 状态", systemImage: "dot.radiowaves.left.and.right")
+                }
+                .buttonStyle(.bordered)
+                Button {
+                    Task { await store.startConfigPortal() }
+                } label: {
+                    Label("开启 Setup AP 10 分钟", systemImage: "wifi")
+                }
+                .buttonStyle(.bordered)
+                Button {
+                    Task { await store.stopConfigPortal() }
+                } label: {
+                    Label("关闭 Setup AP", systemImage: "wifi.slash")
+                }
+                .buttonStyle(.bordered)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
+                DeviceFact(title: "ESP32", value: store.deviceStatus.online ? "在线" : "离线")
+                DeviceFact(title: "FW", value: store.deviceStatus.firmware)
+                DeviceFact(title: "IP / RSSI", value: "\(store.deviceStatus.ip) / \(store.deviceStatus.rssi)")
+                DeviceFact(title: "Network", value: store.deviceStatus.networkReason)
+            }
             Text("ESP32 MQTT_HOST 必须是 Mac 的局域网 IP，不能是 127.0.0.1。")
                 .foregroundStyle(.secondary)
+            Spacer()
+        }
+    }
+}
+
+private struct WizardPermissionsStep: View {
+    @ObservedObject var store: ConsoleStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelTitle("Mac 生态权限", systemImage: "lock.shield")
+            Text("权限失败不会阻止 OLED 基础显示，只会影响窗口标题、日程和音乐上下文。")
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], spacing: 10) {
+                DeviceFact(title: "窗口标题", value: store.macContext.ecosystemHealth.windowTitle.label)
+                DeviceFact(title: "Apple Music", value: store.macContext.ecosystemHealth.appleMusic.label)
+                DeviceFact(title: "Spotify", value: store.macContext.ecosystemHealth.spotify.label)
+                DeviceFact(title: "Calendar", value: store.macContext.ecosystemHealth.calendar.label)
+            }
+            Text(store.macContext.ecosystemHealth.latestWarning.isEmpty ? "当前没有权限警告。" : store.macContext.ecosystemHealth.latestWarning)
+                .foregroundStyle(store.macContext.ecosystemHealth.isHealthy ? Color.secondary : Color.orange)
+            Button {
+                Task { await store.refreshMacContext() }
+            } label: {
+                Label("重新检查权限健康", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.borderedProminent)
             Spacer()
         }
     }
@@ -724,7 +805,43 @@ private struct WizardAIAndTelegramStep: View {
                 .toggleStyle(.checkbox)
             Toggle("启动 App 后自动监听 Telegram", isOn: $store.telegramAutoStart)
                 .toggleStyle(.checkbox)
-            Text("API Key、Bot Token 和 Wi-Fi 密码保存到 macOS Keychain，不写入仓库。")
+            Text("默认只允许白名单 chat_id 执行设备操作。测试模式只建议临时开启。API Key、Bot Token 和 Wi-Fi 密码保存到 macOS Keychain，不写入仓库。")
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+    }
+}
+
+private struct WizardOTAStep: View {
+    @ObservedObject var store: ConsoleStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            PanelTitle("OTA 更新", systemImage: "arrow.triangle.2.circlepath")
+            Text("OTA 适合局域网内更新固件。不确定分区或空间时，优先用 USB。更新时不要断电。")
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], spacing: 10) {
+                DeviceFact(title: "当前固件", value: store.deviceStatus.firmware)
+                DeviceFact(title: "OTA 支持", value: store.otaStatus.otaSupported ? "可用" : store.otaStatus.reason)
+                DeviceFact(title: "安全级别", value: store.otaStatus.securityLevel)
+                DeviceFact(title: "上次结果", value: store.otaStatus.lastOTAResult)
+            }
+            HStack {
+                Button {
+                    Task { await store.queryOTAStatus() }
+                } label: {
+                    Label("查询 OTA 状态", systemImage: "magnifyingglass")
+                }
+                .buttonStyle(.borderedProminent)
+                Button {
+                    store.generateOTAToken()
+                } label: {
+                    Label("生成 OTA Token", systemImage: "key")
+                }
+                .buttonStyle(.bordered)
+            }
+            Text("如果 security level 是 open_lan_alpha，建议先设置 OTA Token。")
+                .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer()
         }
@@ -1359,6 +1476,9 @@ private struct DeviceStatusPanel: View {
                     DeviceFact(title: "Expr Accessory", value: store.deviceStatus.expressionAccessory)
                     DeviceFact(title: "Expr Motion", value: store.deviceStatus.expressionMotion)
                     DeviceFact(title: "Display Source", value: store.deviceStatus.displaySource)
+                    DeviceFact(title: "Last Display", value: store.deviceStatus.lastDisplaySource)
+                    DeviceFact(title: "Last Command", value: store.deviceStatus.lastCommandSource)
+                    DeviceFact(title: "Manual Age", value: store.deviceStatus.lastManualActionAgeMs)
                 }
 
                 Text("Reason: \(store.deviceStatus.reason)")

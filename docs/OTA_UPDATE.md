@@ -1,6 +1,6 @@
 # ESP32 OTA Update
 
-v7.0.0-beta3 keeps multipart OTA upload and simple OTA token, and integrates OTA into the companion priority/timeline system.
+v7.0.0-rc1 keeps multipart OTA upload and simple OTA token, and presents OTA as a user-facing update path.
 
 ## Endpoints
 
@@ -17,7 +17,7 @@ POST /ota/upload
 {
   "ok": true,
   "fw": "v6.4-control-center",
-  "fw_version": "v7.0.0-beta3",
+  "fw_version": "v7.0.0-rc1",
   "free_heap": 123456,
   "sketch_size": 900000,
   "free_sketch_space": 1200000,
@@ -53,6 +53,8 @@ If `/ota/status` reports unsupported or `free_sketch_space` is smaller than the 
 ## Safety Rules
 
 - Do not power off the ESP32 during OTA.
+- Do not force upload when free sketch space is smaller than the `.bin`.
+- If token validation fails, the firmware is not updated.
 - Do not upload non-ESP32 firmware.
 - Use OTA only on a trusted local network. The token is a shared secret, not firmware signing.
 - If OTA fails, the current firmware should continue running. Check the OLED and App error text, then retry or fall back to USB flashing.

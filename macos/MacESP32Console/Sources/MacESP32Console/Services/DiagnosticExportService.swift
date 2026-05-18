@@ -49,7 +49,7 @@ struct DiagnosticExportService {
 
         Generated: \(Date())
         Git SHA: \(gitSHA())
-        App version: v7.0.0-beta3
+        App version: v7.0.0-rc1
         Firmware: \(deviceStatus.firmware)
         Device IP: \(deviceStatus.ip)
         Network reason: \(deviceStatus.networkReason)

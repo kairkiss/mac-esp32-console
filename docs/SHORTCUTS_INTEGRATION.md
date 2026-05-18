@@ -145,6 +145,7 @@ POST http://127.0.0.1:1880/bkb/console/scene
 - `missing action`: the JSON body must include an `action` field.
 - Node-RED offline: start Node-RED and verify `http://127.0.0.1:1880`.
 - Device offline: use `/status` first, then repair from the Mac app.
+- Complex Chinese/bitmap scenes are rendered by the Mac app, not Node-RED.
 
 ## Open the App
 

@@ -1,0 +1,53 @@
+# First Run
+
+The first-run wizard should answer one question at each step: what is missing, and what should you click next?
+
+## 1. Local Services
+
+Check:
+
+- Node-RED
+- Mosquitto
+- Hammerspoon
+- `macbrain_status_v6.sh`
+- Node-RED HTTP endpoints
+
+If Node-RED is unavailable, start it before continuing.
+
+## 2. ESP32 and Network
+
+Check:
+
+- ESP32 online state
+- firmware version
+- ESP32 IP and RSSI
+- MQTT host
+- `network_reason`
+
+`MQTT_HOST` must be the Mac LAN IP, not `127.0.0.1`.
+
+If the device is offline, open Setup AP, connect the Mac to `MacESP32-Setup`, write Wi-Fi and Mac IP, then close Setup AP.
+
+## 3. Mac Permissions
+
+The app can work without every permission, but some context cards need access:
+
+- Window title: Accessibility / Automation permission
+- Calendar: Calendar read permission
+- Apple Music / Spotify: app must be installed and running
+
+Spotify not installed is normal. The app skips it and does not show the macOS “Where is Spotify?” prompt.
+
+## 4. Telegram
+
+Fill the bot token, then bind allowed `chat_id`.
+
+By default, unknown chat IDs cannot control the device. Testing mode allows all chats and should only be used temporarily.
+
+## 5. OTA
+
+Query OTA status first. If OTA is unsupported or space is insufficient, use USB flashing. Set an OTA token before regular LAN updates.
+
+## 6. Final Check
+
+Run diagnostics. Continue only when the remaining warnings are understood.

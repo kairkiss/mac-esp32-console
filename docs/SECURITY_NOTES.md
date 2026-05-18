@@ -6,7 +6,7 @@ Do not commit Wi-Fi passwords, Telegram tokens, DeepSeek keys or OTA tokens. The
 
 ## OTA
 
-v7.0.0-beta3 supports an `X-OTA-Token` shared secret.
+v7.0.0-rc1 supports an `X-OTA-Token` shared secret.
 
 - If no token is configured, `/ota/status` reports `security_level=open_lan_alpha`.
 - If a token is configured, `/ota/status` reports `security_level=token_required`.
@@ -28,3 +28,11 @@ The Telegram bridge is deny-by-default when no chat allow-list is configured. Th
 ## Shortcuts
 
 `/mac-esp32/shortcut` is a local endpoint intended for trusted local Shortcuts. It can wake/sleep the OLED and send simple text. Rich scenes should be rendered by the Mac app.
+
+## Diagnostics
+
+Diagnostic exports include status snapshots, timeline, permission health and policy summaries. They must not include Wi-Fi passwords, Telegram tokens, DeepSeek API keys or OTA tokens.
+
+## Trust Boundary
+
+This project is designed for a trusted local network. Do not expose Node-RED, MQTT, Setup AP or OTA endpoints directly to the public internet.
