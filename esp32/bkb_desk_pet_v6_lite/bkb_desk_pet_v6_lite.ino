@@ -48,9 +48,11 @@ const uint8_t FAN_PWM_CHANNEL = 0;
 const uint32_t FAN_PWM_FREQ = 25000;
 const uint8_t FAN_PWM_BITS = 8;
 
-const unsigned long MAC_STATE_STALE_MS = 10000;
-const unsigned long MAC_LONG_OFFLINE_MS = 60000;
-const unsigned long HEARTBEAT_STALE_MS = 10000;
+// Mac telemetry can pause briefly under high CPU load. Keep the pet online through
+// short Mac-side stalls, but still enter failsafe if the Mac is quiet for longer.
+const unsigned long MAC_STATE_STALE_MS = 45000;
+const unsigned long MAC_LONG_OFFLINE_MS = 180000;
+const unsigned long HEARTBEAT_STALE_MS = 45000;
 const unsigned long PET_STATE_MS = 10000;
 const unsigned long TELEMETRY_MS = 30000;
 const unsigned long LEGACY_ONLINE_MS = 5000;

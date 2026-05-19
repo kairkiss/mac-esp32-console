@@ -150,6 +150,7 @@ Git commit: ${SHA}
 
 - Product Release Candidate for daily use.
 - Clearer Home status, next-step guidance and daily behavior summary.
+- More tolerant Mac heartbeat timeout to avoid false offline during high CPU load.
 - First-run, install, daily-use, troubleshooting and release-checklist docs.
 - Safer diagnostics and release package with install notes.
 - OTA / Telegram / Shortcuts / Setup AP copy tightened for non-developer use.

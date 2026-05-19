@@ -39,6 +39,8 @@ Possible causes:
 
 Next step: run `tools/doctor.sh`.
 
+RC1 tolerates short Mac-side stalls under high CPU load before showing stale/offline. If it still flips offline during load, check whether Node-RED and Mosquitto are still running and whether the ESP32 is connected to the same MQTT host.
+
 ## Calendar Denied
 
 Calendar is optional. If denied, calendar scenes are skipped.
