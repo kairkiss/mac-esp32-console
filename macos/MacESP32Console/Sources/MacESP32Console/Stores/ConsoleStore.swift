@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.0.0-rc1"
+    let appVersion = "v7.0.0-rc2"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -72,7 +72,7 @@ final class ConsoleStore: ObservableObject {
     @Published var manualCompanionMode: CompanionMode?
     @Published var lastShortcutAction = "none"
 
-    @Published var logs: [String] = []
+    @Published var logs: [AppLogEntry] = []
 
     private var telegramTask: Task<Void, Never>?
     private var performanceTask: Task<Void, Never>?
@@ -120,7 +120,7 @@ final class ConsoleStore: ObservableObject {
         automationNetworkEnabled = defaults.object(forKey: "automationNetworkEnabled") as? Bool ?? automationNetworkEnabled
         bitmap = OLEDRenderer.render(text: text, style: style)
         isRestoringPreferences = false
-        log("Console ready")
+        log("Console ready", category: .app, level: .success)
         setupWizardPresented = !setupCompleted
         if telegramAutoStart, !telegramToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Task { [weak self] in
@@ -164,7 +164,7 @@ final class ConsoleStore: ObservableObject {
         let key = deepSeekAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let input = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
-            log("DeepSeek API key is empty")
+            log("DeepSeek API key is empty", category: .app, level: .warning)
             return
         }
         guard !input.isEmpty else { return }
@@ -186,9 +186,9 @@ final class ConsoleStore: ObservableObject {
                 Task { await self.streamAssistantToOLED(force: false) }
             }
             enqueueDisplayText(liveAssistantText, style: .full, durationMs: max(6000, durationMs), source: .deepseek)
-            log("DeepSeek response complete")
+            log("DeepSeek response complete", category: .display, level: .success)
         } catch {
-            log("DeepSeek failed: \(error.localizedDescription)")
+            log("DeepSeek failed", detail: error.localizedDescription, category: .display, level: .error)
             if let last = chatMessages.indices.last, chatMessages[last].role == .assistant {
                 chatMessages[last].text = "请求失败：\(error.localizedDescription)"
             }
@@ -242,7 +242,7 @@ final class ConsoleStore: ObservableObject {
 
     func clearDisplayQueue() {
         displayQueue.removeAll()
-        log("Display queue cleared")
+        log("Display queue cleared", category: .display)
         recordTimeline(source: .user, mode: companionState.mode, title: "清空显示队列", detail: "用户清空手动显示队列", severity: .info)
     }
 
@@ -251,7 +251,7 @@ final class ConsoleStore: ObservableObject {
         defer { isDiagnosticsRunning = false }
         await refreshDeviceStatus()
         diagnosticReport = await DiagnosticService(nodeRedURL: nodeRedURL).run(deviceStatus: deviceStatus)
-        log("Diagnostics complete: \(diagnosticReport.summary)")
+        log("Diagnostics complete", detail: diagnosticReport.summary, category: .diagnostics, level: diagnosticReport.hasFailure ? .warning : .success)
     }
 
     func repairConnection() async {
@@ -259,28 +259,28 @@ final class ConsoleStore: ObservableObject {
         isRepairingConnection = true
         defer { isRepairingConnection = false }
 
-        log("Connection repair started")
+        log("Connection repair started", category: .network)
         await refreshDeviceStatus()
         diagnosticReport = await DiagnosticService(nodeRedURL: nodeRedURL).run(deviceStatus: deviceStatus)
 
         let preferredIP = diagnosticReport.macIPs.first { !$0.hasPrefix("192.168.4.") } ?? diagnosticReport.macIPs.first
         if let preferredIP, macMqttHost != preferredIP {
             macMqttHost = preferredIP
-            log("Mac MQTT IP updated to \(preferredIP)")
+            log("Mac MQTT IP updated", detail: preferredIP, category: .network, level: .success)
         }
 
         if deviceStatus.online {
-            log("ESP32 is online; refreshing network config through MQTT")
+            log("ESP32 is online; refreshing network config through MQTT", category: .network)
             await applyNetworkConfigOnline()
         } else {
-            log("ESP32 is offline; trying setup portal at \(configPortalURL)")
+            log("ESP32 is offline; trying setup portal", detail: configPortalURL, category: .network, level: .warning)
             await applyNetworkConfigDirect()
         }
 
         try? await Task.sleep(nanoseconds: 8_000_000_000)
         await refreshDeviceStatus()
         diagnosticReport = await DiagnosticService(nodeRedURL: nodeRedURL).run(deviceStatus: deviceStatus)
-        log("Connection repair finished: \(diagnosticReport.summary)")
+        log("Connection repair finished", detail: diagnosticReport.summary, category: .network, level: diagnosticReport.hasFailure ? .warning : .success)
     }
 
     func checkMacIPDrift() async {
@@ -289,7 +289,7 @@ final class ConsoleStore: ObservableObject {
         currentMacIPHint = ip
         if autoUpdateMQTTHost && macMqttHost != ip {
             macMqttHost = ip
-            log("Mac IP changed; auto updating MQTT_HOST to \(ip)")
+            log("Mac IP changed; auto updating MQTT_HOST", detail: ip, category: .network, level: .warning)
             if deviceStatus.online {
                 await applyNetworkConfigOnline()
             }
@@ -298,13 +298,13 @@ final class ConsoleStore: ObservableObject {
 
     func applyDetectedMacIP(_ ip: String) {
         macMqttHost = ip
-        log("Mac MQTT IP set to \(ip)")
+        log("Mac MQTT IP set", detail: ip, category: .network, level: .success)
     }
 
     func finishSetupWizard() {
         setupCompleted = true
         setupWizardPresented = false
-        log("Setup wizard completed")
+        log("Setup wizard completed", category: .app, level: .success)
     }
 
     func reopenSetupWizard() {
@@ -377,9 +377,9 @@ final class ConsoleStore: ObservableObject {
                 mqttHost: macMqttHost,
                 mqttPort: mqttPort
             )
-            log("Network config sent through MQTT; ESP32 will restart")
+            log("Network config sent through MQTT; ESP32 will restart", category: .network, level: .success)
         } catch {
-            log("Online network config failed: \(error.localizedDescription)")
+            log("Online network config failed", detail: error.localizedDescription, category: .network, level: .error)
         }
     }
 
@@ -394,9 +394,9 @@ final class ConsoleStore: ObservableObject {
                 mqttHost: macMqttHost,
                 mqttPort: mqttPort
             )
-            log("Network config sent to setup portal; ESP32 will restart")
+            log("Network config sent to setup portal; ESP32 will restart", category: .network, level: .success)
         } catch {
-            log("Setup portal config failed: \(error.localizedDescription)")
+            log("Setup portal config failed", detail: error.localizedDescription, category: .network, level: .error)
         }
     }
 
@@ -460,7 +460,7 @@ final class ConsoleStore: ObservableObject {
         """
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(summary, forType: .string)
-        log("Device status copied")
+        log("Device status copied", category: .device, level: .success)
     }
 
     func exportDiagnostics() async {
@@ -489,11 +489,13 @@ final class ConsoleStore: ObservableObject {
                 companionPolicy: companionPolicySnapshot(),
                 suppressionSummary: suppressionSummary(),
                 lastManualActionAt: lastManualActionAt,
-                latestSuppressionReason: latestSuppressionReason
+                latestSuppressionReason: latestSuppressionReason,
+                appVersion: appVersion,
+                dailyHealthSummary: dailyHealthSummaryDictionary()
             )
-            log("Diagnostic package exported: \(url.path)")
+            log("Diagnostic package exported", detail: url.path, category: .diagnostics, level: .success)
         } catch {
-            log("Diagnostic export failed: \(error.localizedDescription)")
+            log("Diagnostic export failed", detail: error.localizedDescription, category: .diagnostics, level: .error)
         }
     }
 
@@ -618,7 +620,7 @@ final class ConsoleStore: ObservableObject {
 
     func pauseDisplayAutomation30Minutes() {
         automationPausedUntil = Date().addingTimeInterval(30 * 60)
-        log("Display automation paused for 30 minutes")
+        log("Display automation paused for 30 minutes", category: .companion, level: .warning)
         recordTimeline(source: .user, kind: .manualAction, mode: companionState.mode, title: "暂停自动场景", detail: "30 分钟", severity: .warning)
     }
 
@@ -696,7 +698,7 @@ final class ConsoleStore: ObservableObject {
             updateCompanionState(mode: mode, reason: reason)
             await screenOffDevice()
         case .notifyApp(let message):
-            log(message)
+            log(message, category: .companion)
             recordTimeline(source: source, kind: .automationDecision, mode: companionState.mode, title: "App 提示", detail: message, severity: .info)
         case .notifyTelegram(let message):
             recordTimeline(source: source, kind: .automationDecision, mode: companionState.mode, title: "Telegram 回复", detail: message, severity: .info)
@@ -797,6 +799,19 @@ final class ConsoleStore: ObservableObject {
     }
 
     func dailyBehaviorSummary() -> String {
+        let summary = dailyHealthSummaryDictionary()
+        let errors = summary["errors"] as? Int ?? 0
+        let network = summary["network_changes"] as? Int ?? 0
+        if errors == 0 && network <= 1 {
+            return "过去 1 小时运行稳定，自动场景 \(summary["automation_decisions"] ?? 0) 次，抑制 \(summary["automation_suppressions"] ?? 0) 次，错误 0 次。"
+        }
+        if network > 1 {
+            return "过去 1 小时出现 \(network) 次网络变化，建议检查 MQTT host。错误 \(errors) 次。"
+        }
+        return "过去 1 小时：自动场景 \(summary["automation_decisions"] ?? 0) 次，抑制 \(summary["automation_suppressions"] ?? 0) 次，错误 \(errors) 次。"
+    }
+
+    func dailyHealthSummaryDictionary() -> [String: Any] {
         let cutoff = Date().addingTimeInterval(-3600)
         let events = companionTimeline.filter { $0.date >= cutoff }
         let auto = events.filter { $0.kind == .automationDecision }.count
@@ -804,9 +819,52 @@ final class ConsoleStore: ObservableObject {
         let errors = events.filter { $0.severity == .error }.count
         let oled = displayEvents.filter { $0.date >= cutoff }.count
         let telegram = events.filter { $0.source == .telegram }.count
+        let shortcuts = events.filter { $0.source == .shortcuts }.count
         let network = events.filter { $0.source == .network }.count
         let permission = events.filter { $0.source == .permission && ($0.severity == .warning || $0.severity == .error) }.count
-        return "过去 1 小时：自动场景 \(auto) 次，抑制 \(suppressed) 次，错误 \(errors) 次，OLED 点亮 \(oled) 次，Telegram \(telegram) 次，网络变化 \(network) 次，权限提示 \(permission) 次。"
+        return [
+            "window_sec": 3600,
+            "automation_decisions": auto,
+            "automation_suppressions": suppressed,
+            "errors": errors,
+            "oled_displays": oled,
+            "telegram_commands": telegram,
+            "shortcuts_actions": shortcuts,
+            "network_changes": network,
+            "permission_warnings": permission,
+            "last_device_refresh": deviceStatus.updatedAt.description,
+            "last_mac_context_refresh": macContext.updatedAt.description
+        ]
+    }
+
+    func logSummary(category: AppLogCategory? = nil) -> (count: Int, warnings: Int, errors: Int, latestImportant: String) {
+        let selected = logsFor(category)
+        let warnings = selected.filter { $0.level == .warning }.count
+        let errors = selected.filter { $0.level == .error }.count
+        let important = selected.first { $0.level == .error || $0.level == .warning } ?? selected.first
+        return (selected.count, warnings, errors, important?.line ?? "暂无日志")
+    }
+
+    func logsFor(_ category: AppLogCategory?) -> [AppLogEntry] {
+        guard let category else { return logs }
+        return logs.filter { $0.category == category }
+    }
+
+    func exportLogs(category: AppLogCategory? = nil) {
+        do {
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            let name = category.map { "MacESP32-\($0.rawValue)-logs-\(stamp).json" } ?? "MacESP32-all-logs-\(stamp).json"
+            let url = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Desktop")
+                .appendingPathComponent(name)
+            let selected = logsFor(category).map(\.dictionary)
+            let data = try JSONSerialization.data(withJSONObject: ["logs": selected], options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: url)
+            log("Logs exported", detail: url.path, category: .diagnostics, level: .success)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            log("Log export failed", detail: error.localizedDescription, category: .diagnostics, level: .error)
+        }
     }
 
     private func observeDeviceStateChange() {
@@ -913,13 +971,13 @@ final class ConsoleStore: ObservableObject {
             otaStatus = try await ESP32DirectClient(host: deviceStatus.ip).fetchOTAStatus()
             otaStatusCheckedAt = Date()
             otaMessage = otaStatus.otaSupported ? "OTA 可用，安全级别：\(otaStatus.securityLevel)" : "OTA 不可用：\(otaStatus.reason)"
-            log("OTA status: \(otaMessage)")
+            log("OTA status", detail: otaMessage, category: .ota, level: otaStatus.otaSupported ? .info : .warning)
             if recordTimelineEvent {
                 recordTimeline(source: .ota, kind: .otaProgress, mode: .ota, title: "OTA 状态查询", detail: otaMessage, severity: otaStatus.otaSupported ? .info : .warning)
             }
         } catch {
             otaMessage = "OTA 查询失败：\(error.localizedDescription)"
-            log(otaMessage)
+            log("OTA query failed", detail: error.localizedDescription, category: .ota, level: .error)
             if recordTimelineEvent {
                 recordTimeline(source: .ota, kind: .otaFailed, mode: .ota, title: "OTA 状态查询失败", detail: error.localizedDescription, severity: .error)
             }
@@ -1009,26 +1067,43 @@ final class ConsoleStore: ObservableObject {
                 Task { @MainActor in self?.otaProgress = value }
             }
             otaMessage = "OTA 上传完成，ESP32 将重启"
-            log(otaMessage)
+            log("OTA upload complete", detail: otaMessage, category: .ota, level: .success)
             recordTimeline(source: .ota, kind: .otaSucceeded, mode: .ota, title: "OTA 上传完成", detail: file.lastPathComponent, severity: .success)
         } catch {
             otaMessage = "OTA 失败：\(error.localizedDescription)"
-            log(otaMessage)
+            log("OTA failed", detail: error.localizedDescription, category: .ota, level: .error)
             recordTimeline(source: .ota, kind: .otaFailed, mode: .ota, title: "OTA 失败", detail: error.localizedDescription, severity: .error)
         }
     }
 
-    func log(_ message: String) {
-        let ts = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-        logs.insert("[\(ts)] \(message)", at: 0)
-        logs = Array(logs.prefix(100))
+    func log(
+        _ title: String,
+        detail: String = "",
+        category: AppLogCategory = .app,
+        level: AppLogLevel = .info,
+        source: String = "app",
+        mode: String? = nil,
+        scene: String? = nil,
+        action: String? = nil
+    ) {
+        logs.insert(AppLogEntry(
+            category: category,
+            level: level,
+            title: AppLogEntry.redact(title),
+            detail: AppLogEntry.redact(detail),
+            source: AppLogEntry.redact(source),
+            mode: mode,
+            scene: scene,
+            action: action
+        ), at: 0)
+        logs = Array(logs.prefix(1_000))
     }
 
     private func enqueueDisplayText(_ value: String, style: ConsoleStyle, durationMs: Int, source: DisplayQueueSource) {
         let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         displayQueue.append(DisplayQueueItem(text: clean, style: style, durationMs: max(6000, durationMs), source: source))
-        log("\(source.label) queued; queue \(displayQueue.count)")
+        log("\(source.label) queued", detail: "queue \(displayQueue.count)", category: .display, source: source.rawValue)
         if source == .console || source == .telegram || source == .shortcuts {
             let timelineSource: CompanionEventSource = source == .telegram ? .telegram : (source == .shortcuts ? .shortcuts : .user)
             let kind: CompanionEventKind = source == .telegram ? .telegramCommand : (source == .shortcuts ? .shortcutCommand : .manualAction)
@@ -1068,10 +1143,10 @@ final class ConsoleStore: ObservableObject {
         defer { isDeviceBusy = false }
         do {
             try await NodeRedClient(baseURL: nodeRedURL).sendDeviceAction(action, timeoutMs: timeoutMs)
-            log("\(label) command sent")
+            log("\(label) command sent", category: .device, level: .success, action: action)
             recordTimeline(source: .device, kind: kind, mode: companionState.mode, title: label, detail: action, severity: .success)
         } catch {
-            log("\(label) command failed: \(error.localizedDescription)")
+            log("\(label) command failed", detail: error.localizedDescription, category: .device, level: .error, action: action)
             recordTimeline(source: .device, kind: kind, mode: companionState.mode, title: "\(label) failed", detail: error.localizedDescription, severity: .error)
         }
     }
@@ -1085,18 +1160,18 @@ final class ConsoleStore: ObservableObject {
             } else {
                 try await NodeRedClient(baseURL: nodeRedURL).sendPages(pages, durationMs: max(6000, durationMs), source: source)
             }
-            log("\(logPrefix) sent \(pages.count) page(s) to ESP32")
+            log("\(logPrefix) sent to ESP32", detail: "\(pages.count) page(s)", category: .display, level: .success, source: source)
         } catch {
-            log("\(logPrefix) send failed: \(error.localizedDescription)")
+            log("\(logPrefix) send failed", detail: error.localizedDescription, category: .display, level: .error, source: source)
         }
     }
 
     private func sendBitmapToOLED(_ bitmap: OLEDBitmap, durationMs: Int, source: String, logPrefix: String) async {
         do {
             try await NodeRedClient(baseURL: nodeRedURL).send(bitmap: bitmap, durationMs: durationMs)
-            log("\(logPrefix) sent to ESP32")
+            log("\(logPrefix) sent to ESP32", category: .display, level: .success, source: source)
         } catch {
-            log("\(logPrefix) send failed: \(error.localizedDescription)")
+            log("\(logPrefix) send failed", detail: error.localizedDescription, category: .display, level: .error, source: source)
         }
     }
 
@@ -1110,7 +1185,7 @@ final class ConsoleStore: ObservableObject {
             bitmap = OLEDRenderer.render(text: window, style: .full)
             try await NodeRedClient(baseURL: nodeRedURL).send(bitmap: bitmap, durationMs: 6000)
         } catch {
-            log("DeepSeek OLED stream failed: \(error.localizedDescription)")
+            log("DeepSeek OLED stream failed", detail: error.localizedDescription, category: .display, level: .error)
         }
     }
 
@@ -1364,7 +1439,7 @@ final class ConsoleStore: ObservableObject {
     private func telegramLog(_ message: String) {
         telegramLogs.insert(TelegramLogEntry(text: message), at: 0)
         telegramLogs = Array(telegramLogs.prefix(80))
-        log(message)
+        log(message, category: .telegram, source: "telegram")
     }
 
     private func savePreference(_ value: String, for key: String) {

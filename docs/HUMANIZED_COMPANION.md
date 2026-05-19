@@ -87,3 +87,24 @@ The companion timeline records:
 - device actions
 
 This avoids mystery automation: the app can show why the OLED changed.
+
+## rc2 Expression Preview
+
+rc2 keeps the native ESP32 FaceEngine intact and adds only small expression overlays driven by App expression hints:
+
+- `music` shows a small music hint.
+- `code` shows a cursor/code hint.
+- `wifi` / `network` shows a link warning hint.
+- `moon` shows a night hint.
+- `heat` shows a heat hint.
+- `ota` shows a progress hint.
+
+Motion hints remain conservative:
+
+- `breathe` uses the existing face animation.
+- `bounce` adds a small music bounce.
+- `slow_blink` remains a face/mood-level hint.
+- `alert` draws a light warning frame.
+- `progress` draws a small progress line.
+
+This is still an Expression Engine preview. Full native expression rendering is planned for a later version.

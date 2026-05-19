@@ -43,7 +43,7 @@ struct ExpressionState: Codable, Equatable {
         case .networkError:
             state = .init(mood: "confused", energy: 48, attention: 90, stress: 65, social: "user_active", accessory: "wifi", motion: "alert", reason: reason)
         case .thermalAlert:
-            state = .init(mood: "hot", energy: 62, attention: 95, stress: 82, social: "user_active", accessory: "temp", motion: "alert", reason: reason)
+            state = .init(mood: "hot", energy: 62, attention: 95, stress: 82, social: "user_active", accessory: "heat", motion: "alert", reason: reason)
         case .normal:
             state = .normal
             state.reason = reason
@@ -51,7 +51,7 @@ struct ExpressionState: Codable, Equatable {
         if (performance.tempC ?? 0) >= 75 {
             state.mood = "hot"
             state.stress = max(state.stress, 75)
-            state.accessory = "temp"
+            state.accessory = "heat"
             state.motion = "alert"
         } else if performance.cpuPct >= 80 || performance.memPct >= 85 {
             state.stress = max(state.stress, 58)

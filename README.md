@@ -23,7 +23,7 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 中文简介：这是一个本地优先的 Mac 桌面状态屏 / ESP32 桌宠项目。Mac 负责采集状态和处理高级逻辑，Node-RED 负责状态编排与 HTTP API，MQTT 负责通信，ESP32 负责本地表情引擎、OLED 渲染、设备状态与 failsafe。
 
-Current version: `v7.0.0-rc1`
+Current version: `v7.0.0-rc2`
 
 ---
 
@@ -83,10 +83,10 @@ Recommended v7 tool entrypoints:
 ./tools/doctor.sh
 ./tools/deploy_runtime.sh
 ./tools/rollback_runtime.sh
-./tools/package_release.sh 7.0.0-rc1
+./tools/package_release.sh 7.0.0-rc2
 ```
 
-### v7.0.0-rc1 additions
+### v7.0.0-rc2 additions
 
 - Product Mode / 人性化产品模式，把工具面板组织成桌面机器人首页。
 - Smart Orchestrator / 智能调度器，统一 Mac 状态、Apple Context、设备状态、Telegram、Shortcuts、OTA 和 quiet hours。
@@ -100,11 +100,16 @@ Recommended v7 tool entrypoints:
 - Companion Integration Polish: priority candidates, lock/night/thermal fixes, richer timeline coverage, ESP32 expression hints, and release validation polish.
 - Daily Companion Stabilization: fixed Spotify/Music AppleScript location prompts, added Mac ecosystem permission health, anti-spam automation policy, manual override grace, richer permission/suppression timeline, and OTA/Setup AP/Telegram/Shortcuts daily-use polish.
 - Product Release Candidate: clearer Home status, first-run guidance, daily behavior summary, user-facing docs, release checklist, safer diagnostics and packaged install notes.
+- Quiet Logs: page logs are collapsed by default, only the latest 10 entries are shown in-app, and full logs are exported on demand.
+- Daily Health Summary: the Home page summarizes the last hour of automation, suppression, errors, OLED updates, Telegram, Shortcuts, network changes and permission warnings.
+- Log redaction: exported logs and diagnostic packages redact obvious tokens, keys, passwords and authorization headers.
+- Companion stability polish: automatic scenes stay quieter during daily use and manual actions keep a short protection window.
+- Expression preview polish: ESP32 shows lightweight accessory/motion hints for music, code, Wi-Fi, moon, heat and OTA states.
 
 See:
 
 ```text
-docs/V7_0_RC1_PLAN.md
+docs/V7_0_RC2_PLAN.md
 docs/INSTALL.md
 docs/FIRST_RUN.md
 docs/DAILY_USE.md
@@ -318,7 +323,7 @@ This project is designed to run mainly on your own Mac and local network. Keep l
 A release may include source tag, release notes and a packaged macOS app zip if locally buildable.
 
 ```sh
-./tools/package_release.sh 7.0.0-rc1
+./tools/package_release.sh 7.0.0-rc2
 ```
 
 ---

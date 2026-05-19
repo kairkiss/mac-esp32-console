@@ -73,3 +73,11 @@ Next step: read `docs/OTA_UPDATE.md`. Use USB flashing if uncertain.
 Setup AP should be temporary.
 
 Next step: close Setup AP from the Device page after configuration.
+
+## Logs Look Too Quiet
+
+This is expected in rc2. Page logs are collapsed by default and show only a summary. Click `显示最近 10 条` for the latest entries, or export full logs from the same panel.
+
+## Log Export Contains Secrets
+
+It should not. rc2 redacts obvious passwords, tokens, API keys and Authorization headers. If you find a secret in an exported diagnostic package, delete that package and treat it as sensitive.

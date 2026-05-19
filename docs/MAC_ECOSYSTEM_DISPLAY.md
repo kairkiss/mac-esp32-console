@@ -1,6 +1,6 @@
 # Mac Ecosystem Display
 
-v7.0.0-rc1 polishes the OLED from manual-only scene presets toward a stable daily humanized Mac companion.
+v7.0.0-rc2 polishes the OLED from manual-only scene presets toward a stable daily humanized Mac companion.
 
 ## Display Model
 

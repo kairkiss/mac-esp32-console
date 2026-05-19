@@ -72,3 +72,20 @@ Home should tell the user:
 - whether permissions, Telegram or OTA need attention
 
 If there is no action required, Home should say `桌面机器人运行正常。`
+
+## rc2 Quiet Logs
+
+Timeline and logs have separate jobs:
+
+- Timeline explains why the robot acted.
+- Logs record what the app did internally.
+
+Normal pages should not render endless log lists. The app shows a log summary and recent 10 entries only. Full logs are exported on demand.
+
+## rc2 Daily Health
+
+The Home page should make long-running behavior visible without becoming noisy:
+
+- `过去 1 小时运行稳定，错误 0 次。` when healthy.
+- A network-focused message when network changes repeat.
+- Error counts visible without forcing the user into Diagnostics.

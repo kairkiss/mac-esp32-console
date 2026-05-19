@@ -95,6 +95,90 @@ enum CompanionTimelineFilter: String, CaseIterable, Identifiable {
     }
 }
 
+enum AppLogCategory: String, Codable, CaseIterable, Identifiable {
+    case app
+    case companion
+    case display
+    case device
+    case network
+    case telegram
+    case shortcuts
+    case ota
+    case permission
+    case diagnostics
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .app: return "App"
+        case .companion: return "Companion"
+        case .display: return "Display"
+        case .device: return "Device"
+        case .network: return "Network"
+        case .telegram: return "Telegram"
+        case .shortcuts: return "Shortcuts"
+        case .ota: return "OTA"
+        case .permission: return "Permission"
+        case .diagnostics: return "Diagnostics"
+        }
+    }
+}
+
+enum AppLogLevel: String, Codable, CaseIterable {
+    case info
+    case success
+    case warning
+    case error
+}
+
+struct AppLogEntry: Identifiable, Codable {
+    var id = UUID()
+    var date = Date()
+    var category: AppLogCategory
+    var level: AppLogLevel
+    var title: String
+    var detail: String
+    var source: String
+    var mode: String?
+    var scene: String?
+    var action: String?
+
+    var line: String {
+        let time = date.formatted(date: .omitted, time: .standard)
+        let extra = detail.isEmpty ? "" : " - \(detail)"
+        return "[\(time)] [\(category.label)] [\(level.rawValue.uppercased())] \(title)\(extra)"
+    }
+
+    var dictionary: [String: Any] {
+        [
+            "time": ISO8601DateFormatter().string(from: date),
+            "category": category.rawValue,
+            "level": level.rawValue,
+            "title": AppLogEntry.redact(title),
+            "detail": AppLogEntry.redact(detail),
+            "source": AppLogEntry.redact(source),
+            "mode": mode.map(AppLogEntry.redact) ?? NSNull(),
+            "scene": scene.map(AppLogEntry.redact) ?? NSNull(),
+            "action": action.map(AppLogEntry.redact) ?? NSNull()
+        ]
+    }
+
+    static func redact(_ value: String) -> String {
+        var output = value
+        let patterns = [
+            #"(?i)(telegram|bot|deepseek|api|ota|authorization|password|pass|token|key)([_ -]?(token|key|pass|password)?)?\s*[:=]\s*[^,\s]+"#,
+            #"(?i)(Bearer\s+)[A-Za-z0-9._\-]+"#,
+            #"(?i)(sk-[A-Za-z0-9_\-]{8,})"#,
+            #"\b\d{8,}:[A-Za-z0-9_\-]{16,}\b"#
+        ]
+        for pattern in patterns {
+            output = output.replacingOccurrences(of: pattern, with: "[REDACTED]", options: .regularExpression)
+        }
+        return output
+    }
+}
+
 struct DisplayQueueItem: Identifiable {
     let id = UUID()
     var text: String

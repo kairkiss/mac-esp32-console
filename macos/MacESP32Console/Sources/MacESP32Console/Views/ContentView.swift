@@ -207,6 +207,17 @@ private struct CompanionHomePanel: View {
                     Text(store.dailyBehaviorSummary())
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                    let health = store.dailyHealthSummaryDictionary()
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
+                        DeviceFact(title: "自动场景", value: "\(health["automation_decisions"] ?? 0)")
+                        DeviceFact(title: "抑制", value: "\(health["automation_suppressions"] ?? 0)")
+                        DeviceFact(title: "错误", value: "\(health["errors"] ?? 0)")
+                        DeviceFact(title: "OLED", value: "\(health["oled_displays"] ?? 0)")
+                        DeviceFact(title: "Telegram", value: "\(health["telegram_commands"] ?? 0)")
+                        DeviceFact(title: "Shortcuts", value: "\(health["shortcuts_actions"] ?? 0)")
+                        DeviceFact(title: "网络变化", value: "\(health["network_changes"] ?? 0)")
+                        DeviceFact(title: "权限提示", value: "\(health["permission_warnings"] ?? 0)")
+                    }
                     Text("如果抑制次数明显高于自动场景次数，说明防刷屏策略正在工作；如果错误次数增加，优先看“诊断与向导”。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -490,7 +501,7 @@ private struct DiagnosticsPanel: View {
                 }
             }
 
-            LogPanel(logs: store.logs)
+            LogPanel(store: store, category: .diagnostics)
         }
         .task {
             if store.diagnosticReport.items.isEmpty {
@@ -973,7 +984,7 @@ private struct ScreenComposerPanel: View {
 
                 ScenePresetPanel(store: store)
                 DisplayQueuePanel(store: store)
-                LogPanel(logs: store.logs)
+                LogPanel(store: store, category: .display)
             }
             .frame(minWidth: 360)
         }
@@ -1109,7 +1120,7 @@ private struct PerformancePanel: View {
                 }
             }
 
-            LogPanel(logs: store.logs)
+            LogPanel(store: store, category: .app)
         }
     }
 
@@ -1304,7 +1315,7 @@ private struct DevicePanel: View {
                 }
             }
 
-            LogPanel(logs: store.logs)
+            LogPanel(store: store, category: .device)
         }
     }
 }
@@ -1577,9 +1588,9 @@ private struct TelegramRemoteCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            ScrollView {
+            DisclosureGroup("最近 Telegram 日志（10 条）") {
                 LazyVStack(alignment: .leading, spacing: 5) {
-                    ForEach(store.telegramLogs) { entry in
+                    ForEach(store.telegramLogs.prefix(10)) { entry in
                         Text(entry.text)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -1587,7 +1598,7 @@ private struct TelegramRemoteCard: View {
                     }
                 }
             }
-            .frame(height: 88)
+            .font(.caption)
         }
         .padding(12)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
@@ -1715,24 +1726,67 @@ private struct MetricCard: View {
 }
 
 private struct LogPanel: View {
-    let logs: [String]
+    @ObservedObject var store: ConsoleStore
+    var category: AppLogCategory?
+    @State private var showRecent = false
 
     var body: some View {
         GlassPanel {
             VStack(alignment: .leading, spacing: 10) {
-                PanelTitle("运行日志", systemImage: "list.bullet.rectangle")
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 5) {
-                        ForEach(Array(logs.enumerated()), id: \.offset) { _, line in
-                            Text(line)
+                HStack {
+                    PanelTitle(category.map { "\($0.label) 日志" } ?? "运行日志", systemImage: "list.bullet.rectangle")
+                    Spacer()
+                    Button(showRecent ? "隐藏" : "显示最近 10 条") {
+                        showRecent.toggle()
+                    }
+                    .buttonStyle(.bordered)
+                    Button("导出本板块") {
+                        store.exportLogs(category: category)
+                    }
+                    .buttonStyle(.bordered)
+                    Button("导出全部") {
+                        store.exportLogs()
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                let summary = store.logSummary(category: category)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
+                    DeviceFact(title: "日志数量", value: "\(summary.count)")
+                    DeviceFact(title: "Warnings", value: "\(summary.warnings)")
+                    DeviceFact(title: "Errors", value: "\(summary.errors)")
+                }
+                Text("最近重要事件：\(summary.latestImportant)")
+                    .font(.caption)
+                    .foregroundStyle(summary.errors > 0 ? .red : (summary.warnings > 0 ? .orange : .secondary))
+                    .lineLimit(2)
+
+                if showRecent {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(store.logsFor(category).prefix(10)) { entry in
+                            Text(entry.line)
                                 .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(color(for: entry.level))
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .lineLimit(3)
+                        }
+                        if store.logsFor(category).isEmpty {
+                            Text("暂无日志")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
-                .frame(minHeight: 150)
             }
+        }
+    }
+
+    private func color(for level: AppLogLevel) -> Color {
+        switch level {
+        case .info: return .secondary
+        case .success: return .green
+        case .warning: return .orange
+        case .error: return .red
         }
     }
 }

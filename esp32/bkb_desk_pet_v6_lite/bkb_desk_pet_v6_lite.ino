@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.0.0-rc1";
+const char* FW_VERSION = "v7.0.0-rc2";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
@@ -1352,6 +1352,58 @@ String displaySourceHint = "face";
 String lastCommandSource = "";
 unsigned long lastManualActionMs = 0;
 
+void drawExpressionOverlay(unsigned long now) {
+  if (!display.screenOn) return;
+  if (sceneEngine.sceneName() != "face") return;
+  if (expressionAccessoryHint.length() == 0 && expressionMotionHint.length() == 0) return;
+  U8G2& o = display.oled;
+  o.setDrawColor(1);
+  o.setFont(u8g2_font_5x8_tr);
+
+  if (expressionAccessoryHint == "music") {
+    int bounce = (expressionMotionHint == "bounce") ? ((now / 180) % 3) : 0;
+    o.drawLine(10, 5 - bounce, 10, 15 - bounce);
+    o.drawLine(10, 5 - bounce, 18, 7 - bounce);
+    o.drawDisc(8, 16 - bounce, 2);
+    o.drawLine(116, 9 + bounce, 116, 20 + bounce);
+    o.drawLine(116, 9 + bounce, 123, 11 + bounce);
+    o.drawDisc(114, 21 + bounce, 2);
+  } else if (expressionAccessoryHint == "code") {
+    int blink = (now / 450) % 2;
+    o.drawStr(4, 61, blink ? ">_" : ">");
+  } else if (expressionAccessoryHint == "wifi" || expressionAccessoryHint == "network") {
+    bool on = (now / 350) % 2;
+    if (on) {
+      o.drawCircle(115, 12, 3);
+      o.drawCircle(115, 12, 6);
+      o.drawLine(109, 18, 121, 6);
+    }
+  } else if (expressionAccessoryHint == "moon") {
+    o.drawDisc(112, 12, 7);
+    o.setDrawColor(0);
+    o.drawDisc(116, 9, 7);
+    o.setDrawColor(1);
+  } else if (expressionAccessoryHint == "heat") {
+    int wave = (now / 180) % 4;
+    o.drawLine(8, 10 + wave, 11, 5);
+    o.drawLine(11, 5, 14, 10 + wave);
+    o.drawLine(118, 11 - wave, 121, 5);
+    o.drawLine(121, 5, 124, 11 - wave);
+  } else if (expressionAccessoryHint == "ota") {
+    int w = (now / 180) % 22;
+    o.drawFrame(102, 4, 22, 6);
+    o.drawBox(103, 5, w, 4);
+  }
+
+  if (expressionMotionHint == "alert") {
+    if ((now / 300) % 2) o.drawFrame(0, 0, 128, 64);
+  } else if (expressionMotionHint == "progress") {
+    int w = (now / 120) % 128;
+    o.drawHLine(0, 63, w);
+  }
+  o.sendBuffer();
+}
+
 // ========================= MQTT Bridge =========================
 const char* networkReason() {
   if (WiFi.status() != WL_CONNECTED) return "wifi_disconnected";
@@ -1726,6 +1778,7 @@ void loop() {
   if (display.screenOn && !sceneActive && now - lastFaceFrameMs >= Config::FACE_FRAME_MS) {
     lastFaceFrameMs = now;
     faceEngine.draw(display);
+    drawExpressionOverlay(now);
   }
 
   if (mqttClient.connected() && now - lastLegacyOnlineMs >= Config::LEGACY_ONLINE_MS) {

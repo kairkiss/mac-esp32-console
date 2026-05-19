@@ -5,7 +5,7 @@ struct DiagnosticExportService {
     func export(
         deviceStatus: DeviceStatusSnapshot,
         diagnosticReport: DiagnosticReport,
-        appLogs: [String],
+        appLogs: [AppLogEntry],
         telegramLogs: [TelegramLogEntry],
         performance: MacPerformanceSnapshot,
         macContext: MacContextSnapshot,
@@ -21,7 +21,9 @@ struct DiagnosticExportService {
         companionPolicy: [String: Any],
         suppressionSummary: [String: Any],
         lastManualActionAt: Date?,
-        latestSuppressionReason: String
+        latestSuppressionReason: String,
+        appVersion: String,
+        dailyHealthSummary: [String: Any]
     ) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -42,14 +44,18 @@ struct DiagnosticExportService {
         try writeJSON(ecosystemHealth.dictionary, to: folder.appendingPathComponent("mac_ecosystem_health.json"))
         try writeJSON(companionPolicy, to: folder.appendingPathComponent("companion_policy.json"))
         try writeJSON(suppressionSummary, to: folder.appendingPathComponent("suppression_summary.json"))
-        try appLogs.joined(separator: "\n").write(to: folder.appendingPathComponent("app_logs.txt"), atomically: true, encoding: .utf8)
-        try telegramLogs.map(\.text).joined(separator: "\n").write(to: folder.appendingPathComponent("telegram_logs.txt"), atomically: true, encoding: .utf8)
+        try writeJSON(dailyHealthSummary, to: folder.appendingPathComponent("daily_health_summary.json"))
+        try writeLogFiles(appLogs, to: folder)
+        try telegramLogs
+            .map { AppLogEntry.redact("[\($0.date)] \($0.text)") }
+            .joined(separator: "\n")
+            .write(to: folder.appendingPathComponent("telegram_logs.txt"), atomically: true, encoding: .utf8)
         try """
         Mac-ESP32 Console diagnostics export
 
         Generated: \(Date())
         Git SHA: \(gitSHA())
-        App version: v7.0.0-rc1
+        App version: \(appVersion)
         Firmware: \(deviceStatus.firmware)
         Device IP: \(deviceStatus.ip)
         Network reason: \(deviceStatus.networkReason)
@@ -64,8 +70,9 @@ struct DiagnosticExportService {
         Latest permission warning: \(ecosystemHealth.latestWarning.isEmpty ? "none" : ecosystemHealth.latestWarning)
         Recent error: \(companionState.lastError.isEmpty ? "none" : companionState.lastError)
         Latest timeline error: \(companionTimeline.first(where: { $0.severity == .error })?.detail ?? "none")
+        Past hour: \(dailyHealthSummary)
 
-        This package contains local status snapshots only. Secrets are not exported.
+        This package contains local status snapshots only. Logs are redacted; secrets are not exported.
         """.write(to: folder.appendingPathComponent("README.txt"), atomically: true, encoding: .utf8)
 
         NSWorkspace.shared.activateFileViewerSelecting([folder])
@@ -75,6 +82,17 @@ struct DiagnosticExportService {
     private func writeJSON(_ value: [String: Any], to url: URL) throws {
         let data = try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: url)
+    }
+
+    private func writeLogFiles(_ logs: [AppLogEntry], to folder: URL) throws {
+        let all = logs.map(\.dictionary)
+        try writeJSON(["logs": all], to: folder.appendingPathComponent("app_logs.json"))
+        try logs.map { $0.line }.joined(separator: "\n").write(to: folder.appendingPathComponent("app_logs.txt"), atomically: true, encoding: .utf8)
+        for category in AppLogCategory.allCases {
+            let selected = logs.filter { $0.category == category }
+            let filename = "\(category.rawValue)_logs.json"
+            try writeJSON(["logs": selected.map(\.dictionary)], to: folder.appendingPathComponent(filename))
+        }
     }
 
     private func gitSHA() -> String {

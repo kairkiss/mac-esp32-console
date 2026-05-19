@@ -20,6 +20,12 @@ Before publishing a release:
 16. Release zip can be unzipped and the app can launch.
 17. README version is correct.
 18. `git status` is clean.
+19. Page logs are collapsed by default.
+20. Expanded logs show only recent 10 entries.
+21. Section and global log export work.
+22. Diagnostic package includes structured category logs and redaction note.
+23. Home shows one-hour Daily Health Summary.
+24. ESP32 expression accessory overlay is visible for at least music/code/wifi/heat/ota hints.
 
 Required commands:
 
@@ -30,6 +36,6 @@ swift build
 cd ../..
 python3 nodered/make_flow_v6_lite.py
 ~/bin/arduino-cli compile --fqbn esp32:esp32:esp32 esp32/bkb_desk_pet_v6_lite
-./tools/package_release.sh 7.0.0-rc1 --dry-run
-./tools/package_release.sh 7.0.0-rc1 --force
+./tools/package_release.sh 7.0.0-rc2 --dry-run
+./tools/package_release.sh 7.0.0-rc2 --force
 ```

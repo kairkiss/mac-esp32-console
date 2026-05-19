@@ -59,3 +59,29 @@ Use Home for common actions:
 ## Setup AP
 
 Setup AP is for configuration only. Close it after use.
+
+## rc2 Quiet Logs
+
+Log panels are not meant to be a live terminal. In rc2 each page shows a compact log summary by default:
+
+- total logs
+- warning count
+- error count
+- latest important event
+
+Open `显示最近 10 条` only when checking recent activity. Use `导出本板块` or `导出全部` for full logs. Exported logs are redacted before writing to disk.
+
+## rc2 Daily Health Summary
+
+Home shows the past hour of normal-use behavior:
+
+- automatic scenes
+- suppressed scenes
+- errors
+- OLED displays
+- Telegram commands
+- Shortcuts actions
+- network changes
+- permission warnings
+
+Normal daily use should usually show low error count and a reasonable number of suppressions. Suppressions mean the companion avoided repeating the same scene.

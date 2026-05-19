@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/macos/MacESP32Console"
-RAW_VERSION="${1:-7.0.0-rc1}"
+RAW_VERSION="${1:-7.0.0-rc2}"
 VERSION="${RAW_VERSION#v}"
 VERSION_LABEL="v${VERSION}"
 shift || true
@@ -47,15 +47,15 @@ require_contains() {
 require_contains "$ROOT/README.md" 'Current version: `'"$VERSION_LABEL"'`' "README Current version"
 require_contains "$ROOT/esp32/bkb_desk_pet_v6_lite/bkb_desk_pet_v6_lite.ino" 'FW_VERSION = "'"$VERSION_LABEL"'"' "ESP32 FW_VERSION"
 require_contains "$PROJECT/script/build_and_run.sh" 'APP_VERSION="${APP_VERSION:-'"$VERSION_LABEL"'}"' "build_and_run Info.plist version source"
-if [[ ! -f "$ROOT/docs/V7_0_RC1_PLAN.md" ]]; then
-  warn "docs/V7_0_RC1_PLAN.md is missing"
+if [[ ! -f "$ROOT/docs/V7_0_RC2_PLAN.md" ]]; then
+  warn "docs/V7_0_RC2_PLAN.md is missing"
 fi
 for required_doc in INSTALL.md FIRST_RUN.md DAILY_USE.md TROUBLESHOOTING.md RELEASE_CHECKLIST.md TELEGRAM.md SECURITY_NOTES.md OTA_UPDATE.md SHORTCUTS_INTEGRATION.md; do
   if [[ ! -f "$ROOT/docs/$required_doc" ]]; then
     warn "docs/$required_doc is missing"
   fi
 done
-if grep -R "package_release.sh 7\\.0\\.0-\\(alpha\\|beta\\)" "$ROOT/README.md" "$ROOT/docs" >/dev/null 2>&1; then
+if grep -R "package_release.sh 7\\.0\\.0-\\(alpha\\|beta\\|rc1\\)" "$ROOT/README.md" "$ROOT/docs" >/dev/null 2>&1; then
   echo "stale package_release example found in README/docs" >&2
   exit 2
 fi
@@ -116,7 +116,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$VERSION_LABEL</string>
   <key>CFBundleVersion</key>
-  <string>8001</string>
+  <string>8002</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSCalendarsUsageDescription</key>
@@ -134,7 +134,7 @@ PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 
 PLIST_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
 PLIST_BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
 [[ "$PLIST_VERSION" == "$VERSION_LABEL" ]] || { echo "Info.plist version mismatch: $PLIST_VERSION" >&2; exit 2; }
-[[ "$PLIST_BUILD" == "8001" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
+[[ "$PLIST_BUILD" == "8002" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
 [[ "$PLIST_BUNDLE" == "$BUNDLE_ID" ]] || { echo "Info.plist bundle id mismatch: $PLIST_BUNDLE" >&2; exit 2; }
 
 SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -148,12 +148,12 @@ Git commit: ${SHA}
 
 ## Highlights
 
-- Product Release Candidate for daily use.
-- Clearer Home status, next-step guidance and daily behavior summary.
-- More tolerant Mac heartbeat timeout to avoid false offline during high CPU load.
-- First-run, install, daily-use, troubleshooting and release-checklist docs.
-- Safer diagnostics and release package with install notes.
-- OTA / Telegram / Shortcuts / Setup AP copy tightened for non-developer use.
+- Quiet Logs release candidate polish for daily use.
+- Page logs are collapsed by default and show only the latest 10 entries.
+- Full app/category logs can be exported with redaction.
+- Daily Health Summary shows the last hour of automation, suppression, errors and remote commands.
+- Companion stability polish for automatic scenes, Telegram, Shortcuts, OTA and setup AP.
+- ESP32 expression preview adds lightweight accessory/motion feedback.
 - Release script validates generated App Info.plist, docs and stale release examples.
 
 ## Known Limits
