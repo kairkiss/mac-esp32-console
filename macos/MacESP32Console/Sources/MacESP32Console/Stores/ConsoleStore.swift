@@ -728,6 +728,11 @@ final class ConsoleStore: ObservableObject {
         companionState.lastDecisionReason = reason
         if deviceStatus.networkReason != "ok", deviceStatus.networkReason != "--" {
             companionState.lastError = CompanionCopy.network(deviceStatus.networkReason)
+        } else if companionState.lastError.contains("MQTT") ||
+                    companionState.lastError.contains("Wi-Fi") ||
+                    companionState.lastError.contains("Mac") ||
+                    companionState.lastError.contains("网络") {
+            companionState.lastError = ""
         }
     }
 
@@ -873,6 +878,10 @@ final class ConsoleStore: ObservableObject {
         } else if lastNetworkReason != deviceStatus.networkReason {
             recordTimeline(source: .network, kind: .networkChanged, mode: companionState.mode, title: "网络状态变化", detail: "\(lastNetworkReason) -> \(deviceStatus.networkReason)", severity: deviceStatus.networkReason == "ok" ? .success : .warning)
             lastNetworkReason = deviceStatus.networkReason
+            if deviceStatus.networkReason == "ok", companionState.mode == .networkError {
+                updateCompanionState(mode: .normal, reason: "网络已恢复")
+                recordTimeline(source: .network, kind: .networkChanged, mode: .normal, title: "网络已恢复", detail: "network_reason = ok", severity: .success)
+            }
         }
         if lastLockState.isEmpty {
             lastLockState = deviceStatus.lockState
