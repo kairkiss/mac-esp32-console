@@ -4,7 +4,7 @@
 
 `v7.0.0` had an Expression Preview: the Mac App calculated an expression and ESP32 showed small overlay hints.
 
-`v7.1.0-alpha1` starts the Native Expression Engine. ESP32 now stores a structured expression hint and draws first-stage native face components:
+`v7.1.0-alpha2` starts the Native Expression Engine. ESP32 now stores a structured expression hint and draws first-stage native face components:
 
 - eyes
 - mouth
@@ -69,6 +69,17 @@ Expression only affects the face scene. It should not cover:
 - manual text
 - Chinese bitmap pages
 - console message pages
+
+## Reconnect Cleanup
+
+`v7.1.0-alpha2` clears stale expression state during reconnect-sensitive transitions:
+
+- MQTT reconnect clears the current expression and reports `expression_reason = mqtt_reconnected`.
+- Wi-Fi disconnect, MQTT failure and Mac stale states clear normal expressions such as `code`, `music` and `moon`.
+- Network, thermal and OTA expressions remain allowed because they represent higher-priority status.
+- Command topics are published with `retain=false`; retained command replay is not used for expression hints.
+- If the same expression hint arrives twice within 2 seconds, ESP32 ignores the duplicate.
+- When TTL expires, accessory and motion return to `none`, and the next face frame is a clean base face.
 
 ## Telemetry
 

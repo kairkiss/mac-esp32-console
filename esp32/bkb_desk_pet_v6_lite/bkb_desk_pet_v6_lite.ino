@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.1.0-alpha1";
+const char* FW_VERSION = "v7.1.0-alpha2";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
@@ -1333,6 +1333,9 @@ ConfigPortal configPortal;
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
 
+const char* networkReason();
+void publishPetState(bool retain);
+
 class ExpressionEngine {
 public:
   String mode = "normal";
@@ -1347,6 +1350,8 @@ public:
   unsigned long updatedAtMs = 0;
   unsigned long ttlMs = 0;
   unsigned long expiresAtMs = 0;
+  unsigned long lastAppliedMs = 0;
+  String lastAppliedSignature = "";
   bool active = false;
   bool expired = false;
 
@@ -1360,7 +1365,30 @@ public:
     return 120000UL;
   }
 
-  void apply(JsonDocument& doc) {
+  String signatureFor(JsonDocument& doc) const {
+    String nextMode = String(doc["mode"] | "normal");
+    String nextMood = String(doc["mood"] | nextMode.c_str());
+    String nextAccessory = String(doc["accessory"] | "none");
+    String nextMotion = String(doc["motion"] | "");
+    String nextReason = String(doc["reason"] | "");
+    String nextSource = String(doc["source"] | "companion");
+    return nextMode + "|" + nextMood + "|" + nextAccessory + "|" + nextMotion + "|" + nextReason + "|" + nextSource;
+  }
+
+  bool isCriticalAccessory() const {
+    return accessory == "wifi" || accessory == "network" || accessory == "heat" || accessory == "ota";
+  }
+
+  bool shouldClearForNetwork() const {
+    return active && !isCriticalAccessory();
+  }
+
+  bool apply(JsonDocument& doc) {
+    unsigned long now = millis();
+    String signature = signatureFor(doc);
+    if (signature == lastAppliedSignature && now - lastAppliedMs < 2000UL) {
+      return false;
+    }
     mode = String(doc["mode"] | "normal");
     mood = String(doc["mood"] | mode.c_str());
     energy = doc["energy"] | energy;
@@ -1372,10 +1400,13 @@ public:
     source = String(doc["source"] | "companion");
     unsigned long requestedTtl = (unsigned long)(doc["ttl_ms"] | 0);
     ttlMs = requestedTtl > 0 ? constrain(requestedTtl, 5000UL, 30UL * 60UL * 1000UL) : defaultTtlFor(mode, accessory, source);
-    updatedAtMs = millis();
+    updatedAtMs = now;
     expiresAtMs = updatedAtMs + ttlMs;
+    lastAppliedMs = now;
+    lastAppliedSignature = signature;
     active = true;
     expired = false;
+    return true;
   }
 
   void clear(const String& why = "cleared") {
@@ -1422,7 +1453,7 @@ public:
     doc["expression_stress"] = active ? stress : -1;
     doc["expression_accessory"] = active ? accessory : "none";
     doc["expression_motion"] = active ? motion : "none";
-    doc["expression_reason"] = active ? reason : (expired ? "expired" : "");
+    doc["expression_reason"] = reason;
     doc["expression_source"] = active ? source : "none";
     doc["expression_age_ms"] = ageMs(now);
     doc["expression_ttl_ms"] = active ? ttlMs : 0;
@@ -1432,6 +1463,7 @@ public:
 
   void drawExpressionFace(DisplayEngine& display, Mood baseMood, unsigned long now, const String& sceneName) {
     if (!display.screenOn || sceneName != "face" || !active) return;
+    if (String(networkReason()) != "ok" && !isCriticalAccessory()) return;
     U8G2& o = display.oled;
     o.setDrawColor(1);
     drawExpressionEyes(o, baseMood, now);
@@ -1583,6 +1615,47 @@ ExpressionEngine expressionEngine;
 String displaySourceHint = "face";
 String lastCommandSource = "";
 unsigned long lastManualActionMs = 0;
+String lastNetworkReasonValue = "";
+String lastMacLinkValue = "";
+
+String macLinkStatus() {
+  return macLink.macAvailable() ? "ok" : (macLink.longOffline() ? "offline" : "stale");
+}
+
+void clearExpressionForReconnect(const String& reason, bool force = false) {
+  if (force || expressionEngine.shouldClearForNetwork()) {
+    expressionEngine.clear(reason);
+    companionModeHint = reason.indexOf("network") >= 0 ? "networkError" : "normal";
+    displaySourceHint = "face";
+    if (mqttClient.connected()) publishPetState(true);
+  }
+}
+
+void maintainExpressionConnectivityState() {
+  String reason = networkReason();
+  if (lastNetworkReasonValue.length() == 0) {
+    lastNetworkReasonValue = reason;
+  } else if (reason != lastNetworkReasonValue) {
+    if (reason != "ok") {
+      clearExpressionForReconnect(reason, false);
+    } else if (lastNetworkReasonValue != "ok") {
+      clearExpressionForReconnect("network_recovered", true);
+    }
+    lastNetworkReasonValue = reason;
+  } else if (reason != "ok") {
+    clearExpressionForReconnect(reason, false);
+  }
+
+  String link = macLinkStatus();
+  if (lastMacLinkValue.length() == 0) {
+    lastMacLinkValue = link;
+  } else if (lastMacLinkValue != "ok" && link == "ok") {
+    clearExpressionForReconnect("mac_link_recovered", true);
+    lastMacLinkValue = link;
+  } else if (link != lastMacLinkValue) {
+    lastMacLinkValue = link;
+  }
+}
 
 // ========================= MQTT Bridge =========================
 const char* networkReason() {
@@ -1799,10 +1872,15 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
       configPortal.stop(display);
       publishPetState(true);
     } else if (action == "mode_hint") {
-      expressionEngine.apply(doc);
-      companionModeHint = expressionEngine.mode;
-      displaySourceHint = String(doc["source"] | "companion");
-      screenPolicy.wake(display);
+      String nextAccessory = String(doc["accessory"] | "none");
+      bool critical = nextAccessory == "wifi" || nextAccessory == "network" || nextAccessory == "heat" || nextAccessory == "ota";
+      if (String(networkReason()) != "ok" && !critical) {
+        clearExpressionForReconnect(String(networkReason()), false);
+      } else if (expressionEngine.apply(doc)) {
+        companionModeHint = expressionEngine.mode;
+        displaySourceHint = String(doc["source"] | "companion");
+        screenPolicy.wake(display);
+      }
       publishPetState(true);
     } else if (action == "clear_expression") {
       expressionEngine.clear("cleared");
@@ -1860,6 +1938,11 @@ bool connectMqtt() {
   mqttClient.subscribe("bkb/desk1/desired/face");
   mqttClient.subscribe("bkb/desk1/desired/display");
   configPortal.beginServer(networkConfig);
+  expressionEngine.clear("mqtt_reconnected");
+  companionModeHint = "normal";
+  displaySourceHint = "face";
+  lastNetworkReasonValue = "ok";
+  lastMacLinkValue = macLinkStatus();
   publishLegacyOnline("online");
   publishPetState(true);
   publishTelemetry();
@@ -1869,6 +1952,7 @@ bool connectMqtt() {
 
 void ensureWiFi() {
   if (WiFi.status() == WL_CONNECTED) return;
+  clearExpressionForReconnect("wifi_disconnected", false);
   WiFi.mode(configPortal.active ? WIFI_AP_STA : WIFI_STA);
   WiFi.begin(networkConfig.wifiSsid.c_str(), networkConfig.wifiPass.c_str());
   Serial.printf("WiFi connecting to %s\n", networkConfig.wifiSsid.c_str());
@@ -1918,6 +2002,7 @@ void loop() {
     connectMqtt();
   }
   if (mqttClient.connected()) mqttClient.loop();
+  maintainExpressionConnectivityState();
 
   if (mqttClient.connected() && !macLink.macAvailable() && now - lastNetworkHintMs >= 15000) {
     lastNetworkHintMs = now;

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.1.0-alpha1"
+    let appVersion = "v7.1.0-alpha2"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -936,11 +936,18 @@ final class ConsoleStore: ObservableObject {
         if lastNetworkReason.isEmpty {
             lastNetworkReason = deviceStatus.networkReason
         } else if lastNetworkReason != deviceStatus.networkReason {
-            recordTimeline(source: .network, kind: .networkChanged, mode: companionState.mode, title: "网络状态变化", detail: "\(lastNetworkReason) -> \(deviceStatus.networkReason)", severity: deviceStatus.networkReason == "ok" ? .success : .warning)
+            let previousReason = lastNetworkReason
+            recordTimeline(source: .network, kind: .networkChanged, mode: companionState.mode, title: "网络状态变化", detail: "\(previousReason) -> \(deviceStatus.networkReason)", severity: deviceStatus.networkReason == "ok" ? .success : .warning)
             lastNetworkReason = deviceStatus.networkReason
             if deviceStatus.networkReason == "ok", companionState.mode == .networkError {
                 updateCompanionState(mode: .normal, reason: "网络已恢复")
                 recordTimeline(source: .network, kind: .networkChanged, mode: .normal, title: "网络已恢复", detail: "network_reason = ok", severity: .success)
+            }
+            if previousReason != "ok", deviceStatus.networkReason == "ok" {
+                recordTimeline(source: .network, kind: .deviceAction, mode: companionState.mode, title: "Expression reconnect cleanup", detail: "network recovered, clear stale expression", severity: .info)
+                Task { [nodeRedURL] in
+                    try? await NodeRedClient(baseURL: nodeRedURL).clearExpression(source: "reconnect_cleanup")
+                }
             }
         }
         if lastLockState.isEmpty {

@@ -1405,9 +1405,12 @@ private struct TestWidgetsPanel: View {
         GlassPanel {
             VStack(alignment: .leading, spacing: 12) {
                 PanelTitle("测试表情 / 小组件", systemImage: "face.smiling")
+                Text("文字测试")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 HStack {
                     ForEach(["happy", "focus", "hot", "offline", "thinking"], id: \.self) { mood in
-                        Button(mood) {
+                        Button("文字 \(mood)") {
                             Task { await store.sendTestExpression(mood) }
                         }
                         .buttonStyle(.bordered)
