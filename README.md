@@ -23,7 +23,7 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 中文简介：这是一个本地优先的 Mac 桌面状态屏 / ESP32 桌宠项目。Mac 负责采集状态和处理高级逻辑，Node-RED 负责状态编排与 HTTP API，MQTT 负责通信，ESP32 负责本地表情引擎、OLED 渲染、设备状态与 failsafe。
 
-Current version: `v7.0.0`
+Current version: `v7.1.0-alpha1`
 
 ---
 
@@ -83,8 +83,20 @@ Recommended v7 tool entrypoints:
 ./tools/doctor.sh
 ./tools/deploy_runtime.sh
 ./tools/rollback_runtime.sh
-./tools/package_release.sh 7.0.0
+./tools/package_release.sh 7.1.0-alpha1
 ```
+
+### v7.1.0-alpha1 Native Expression Engine
+
+`v7.1.0-alpha1` starts the Native Expression Engine work. It is built on top of `v7.0.0` stable.
+
+- ESP32-native ExpressionState parsing with mood / energy / attention / stress / accessory / motion / TTL / source.
+- Componentized OLED expression layers for eyes, mouth, accessory and motion.
+- First-stage native presets: coding, music, night, network error, thermal alert and OTA.
+- App-side Expression Engine test controls.
+- Existing bitmap Chinese display, OTA, Telegram, Shortcuts, MQTT and Node-RED paths remain compatible.
+
+For the stable daily version, use `v7.0.0`.
 
 ### v7.0.0 Stable Release
 
@@ -118,6 +130,7 @@ docs/OTA_UPDATE.md
 docs/MAC_ECOSYSTEM_DISPLAY.md
 docs/SHORTCUTS_INTEGRATION.md
 docs/SECURITY_NOTES.md
+docs/EXPRESSION_ENGINE_V7_1.md
 ```
 
 ---
@@ -319,7 +332,7 @@ This project is designed to run mainly on your own Mac and local network. Keep l
 A release may include source tag, release notes and a packaged macOS app zip if locally buildable.
 
 ```sh
-./tools/package_release.sh 7.0.0
+./tools/package_release.sh 7.1.0-alpha1
 ```
 
 ---

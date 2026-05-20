@@ -9,6 +9,8 @@ struct ExpressionState: Codable, Equatable {
     var accessory: String
     var motion: String
     var reason: String
+    var ttlMs: Int
+    var source: String
 
     static let normal = ExpressionState(
         mood: "happy",
@@ -18,32 +20,34 @@ struct ExpressionState: Codable, Equatable {
         social: "user_active",
         accessory: "none",
         motion: "breathe",
-        reason: "normal"
+        reason: "normal",
+        ttlMs: 120_000,
+        source: "app"
     )
 
     static func from(mode: CompanionMode, performance: MacPerformanceSnapshot, device: DeviceStatusSnapshot, reason: String) -> ExpressionState {
         var state: ExpressionState
         switch mode {
         case .coding, .focus:
-            state = .init(mood: "focus", energy: 70, attention: 88, stress: 25, social: "user_active", accessory: "code", motion: "breathe", reason: reason)
+            state = .init(mood: "focus", energy: 70, attention: 88, stress: 25, social: "user_active", accessory: "code", motion: "breathe", reason: reason, ttlMs: 180_000, source: "automation")
         case .music:
-            state = .init(mood: "happy", energy: 72, attention: 52, stress: 8, social: "user_active", accessory: "music", motion: "bounce", reason: reason)
+            state = .init(mood: "happy", energy: 72, attention: 52, stress: 8, social: "user_active", accessory: "music", motion: "bounce", reason: reason, ttlMs: 120_000, source: "automation")
         case .calendar:
-            state = .init(mood: "focus", energy: 60, attention: 76, stress: 18, social: "user_active", accessory: "calendar", motion: "alert", reason: reason)
+            state = .init(mood: "focus", energy: 60, attention: 76, stress: 18, social: "user_active", accessory: "calendar", motion: "alert", reason: reason, ttlMs: 120_000, source: "automation")
         case .meeting:
-            state = .init(mood: "quiet", energy: 38, attention: 72, stress: 20, social: "user_active", accessory: "calendar", motion: "slow_blink", reason: reason)
+            state = .init(mood: "quiet", energy: 38, attention: 72, stress: 20, social: "user_active", accessory: "calendar", motion: "slow_blink", reason: reason, ttlMs: 120_000, source: "automation")
         case .night:
-            state = .init(mood: "sleepy", energy: 24, attention: 35, stress: 8, social: "alone", accessory: "moon", motion: "slow_blink", reason: reason)
+            state = .init(mood: "sleepy", energy: 24, attention: 35, stress: 8, social: "alone", accessory: "moon", motion: "slow_blink", reason: reason, ttlMs: 20 * 60_000, source: "automation")
         case .sleep:
-            state = .init(mood: "sleep", energy: 10, attention: 8, stress: 0, social: "alone", accessory: "none", motion: "sleep", reason: reason)
+            state = .init(mood: "sleep", energy: 10, attention: 8, stress: 0, social: "alone", accessory: "none", motion: "sleep", reason: reason, ttlMs: 120_000, source: "automation")
         case .diagnostics:
-            state = .init(mood: "thinking", energy: 50, attention: 82, stress: 25, social: "user_active", accessory: "wifi", motion: "alert", reason: reason)
+            state = .init(mood: "thinking", energy: 50, attention: 82, stress: 25, social: "user_active", accessory: "wifi", motion: "alert", reason: reason, ttlMs: 120_000, source: "automation")
         case .ota:
-            state = .init(mood: "thinking", energy: 45, attention: 92, stress: 35, social: "user_active", accessory: "ota", motion: "progress", reason: reason)
+            state = .init(mood: "thinking", energy: 45, attention: 92, stress: 35, social: "user_active", accessory: "ota", motion: "progress", reason: reason, ttlMs: 120_000, source: "automation")
         case .networkError:
-            state = .init(mood: "confused", energy: 48, attention: 90, stress: 65, social: "user_active", accessory: "wifi", motion: "alert", reason: reason)
+            state = .init(mood: "confused", energy: 48, attention: 90, stress: 65, social: "user_active", accessory: "wifi", motion: "alert", reason: reason, ttlMs: 120_000, source: "automation")
         case .thermalAlert:
-            state = .init(mood: "hot", energy: 62, attention: 95, stress: 82, social: "user_active", accessory: "heat", motion: "alert", reason: reason)
+            state = .init(mood: "hot", energy: 62, attention: 95, stress: 82, social: "user_active", accessory: "heat", motion: "alert", reason: reason, ttlMs: 120_000, source: "automation")
         case .normal:
             state = .normal
             state.reason = reason

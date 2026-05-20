@@ -1,0 +1,95 @@
+# Expression Engine v7.1
+
+## What Changed
+
+`v7.0.0` had an Expression Preview: the Mac App calculated an expression and ESP32 showed small overlay hints.
+
+`v7.1.0-alpha1` starts the Native Expression Engine. ESP32 now stores a structured expression hint and draws first-stage native face components:
+
+- eyes
+- mouth
+- accessory
+- motion
+
+The old FaceEngine and SceneEngine are still present. The new engine augments the face scene instead of replacing the whole firmware.
+
+## ExpressionState
+
+The App sends an expression hint through the existing device command path:
+
+```json
+{
+  "v": 1,
+  "action": "mode_hint",
+  "mode": "coding",
+  "mood": "focus",
+  "energy": 70,
+  "attention": 90,
+  "stress": 30,
+  "accessory": "code",
+  "motion": "breathe",
+  "reason": "front_app Terminal",
+  "ttl_ms": 180000,
+  "source": "automation"
+}
+```
+
+No new MQTT topic is required for alpha1.
+
+## Supported Combinations
+
+| Mode | Mood | Accessory | Motion | OLED effect |
+| --- | --- | --- | --- | --- |
+| coding | focus | code | breathe | focused eyes, cursor/code hint, breathing line |
+| music | happy | music | bounce | happy face, notes, slight bounce |
+| night | sleepy | moon | slow_blink | sleepy eyes, moon, slow blink |
+| networkError | confused | wifi | alert | confused face, Wi-Fi warning, frame flash |
+| thermalAlert | hot | heat | alert | stressed hot face, sweat/heat, warning frame |
+| ota | thinking | ota | progress | thinking face, update progress cue |
+
+## TTL and Expiry
+
+Expression hints are temporary:
+
+- music: 120 seconds
+- coding/focus: 180 seconds
+- night/moon: up to 20 minutes
+- ota/network/thermal: 120 seconds unless refreshed
+- manual test: 60 seconds
+- default: 120 seconds
+
+When expired, ESP32 clears accessory and motion, reports `expression_expired=true`, and falls back to the current face mood.
+
+## Display Priority
+
+Expression only affects the face scene. It should not cover:
+
+- OTA update screen
+- thermal/network critical scene
+- manual text
+- Chinese bitmap pages
+- console message pages
+
+## Telemetry
+
+ESP32 reports:
+
+- `expression_mood`
+- `expression_energy`
+- `expression_attention`
+- `expression_stress`
+- `expression_accessory`
+- `expression_motion`
+- `expression_reason`
+- `expression_source`
+- `expression_age_ms`
+- `expression_ttl_ms`
+- `expression_ttl_remaining_ms`
+- `expression_expired`
+
+## Known Limits
+
+- This is alpha and still uses the existing FaceEngine as the base layer.
+- Some motion effects are intentionally minimal.
+- Expression is single-device and single-face-scene oriented.
+- Complex Chinese and long text remain Mac-rendered bitmap scenes.

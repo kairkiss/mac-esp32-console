@@ -100,8 +100,45 @@ struct NodeRedClient {
             accessory: expression.accessory,
             motion: expression.motion,
             reason: expression.reason,
+            ttlMs: expression.ttlMs,
             source: source
         ), to: url)
+    }
+
+    func sendExpressionHint(
+        mode: String,
+        mood: String,
+        energy: Int,
+        attention: Int,
+        stress: Int,
+        accessory: String,
+        motion: String,
+        reason: String,
+        ttlMs: Int,
+        source: String
+    ) async throws {
+        let root = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(root)/mac-esp32/console/device") else { throw URLError(.badURL) }
+        try await post(DeviceCommand(
+            v: 1,
+            action: "mode_hint",
+            mode: mode,
+            mood: mood,
+            energy: energy,
+            attention: attention,
+            stress: stress,
+            accessory: accessory,
+            motion: motion,
+            reason: reason,
+            ttlMs: ttlMs,
+            source: source
+        ), to: url)
+    }
+
+    func clearExpression(source: String = "console") async throws {
+        let root = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(root)/mac-esp32/console/device") else { throw URLError(.badURL) }
+        try await post(DeviceCommand(v: 1, action: "clear_expression", source: source), to: url)
     }
 
     func sendOTAConfig(token: String) async throws {

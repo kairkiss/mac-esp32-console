@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.0.0";
+const char* FW_VERSION = "v7.1.0-alpha1";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
@@ -1333,6 +1333,244 @@ ConfigPortal configPortal;
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
 
+class ExpressionEngine {
+public:
+  String mode = "normal";
+  String mood = "";
+  String accessory = "none";
+  String motion = "";
+  String reason = "";
+  String source = "none";
+  int energy = -1;
+  int attention = -1;
+  int stress = -1;
+  unsigned long updatedAtMs = 0;
+  unsigned long ttlMs = 0;
+  unsigned long expiresAtMs = 0;
+  bool active = false;
+  bool expired = false;
+
+  unsigned long defaultTtlFor(const String& nextMode, const String& nextAccessory, const String& nextSource) const {
+    if (nextSource == "manual_test") return 60000UL;
+    if (nextAccessory == "music") return 120000UL;
+    if (nextAccessory == "code" || nextMode == "coding" || nextMode == "focus") return 180000UL;
+    if (nextAccessory == "moon" || nextMode == "night") return 20UL * 60UL * 1000UL;
+    if (nextAccessory == "ota" || nextMode == "ota") return 120000UL;
+    if (nextAccessory == "wifi" || nextAccessory == "network" || nextAccessory == "heat") return 120000UL;
+    return 120000UL;
+  }
+
+  void apply(JsonDocument& doc) {
+    mode = String(doc["mode"] | "normal");
+    mood = String(doc["mood"] | mode.c_str());
+    energy = doc["energy"] | energy;
+    attention = doc["attention"] | attention;
+    stress = doc["stress"] | stress;
+    accessory = String(doc["accessory"] | "none");
+    motion = String(doc["motion"] | "");
+    reason = String(doc["reason"] | "");
+    source = String(doc["source"] | "companion");
+    unsigned long requestedTtl = (unsigned long)(doc["ttl_ms"] | 0);
+    ttlMs = requestedTtl > 0 ? constrain(requestedTtl, 5000UL, 30UL * 60UL * 1000UL) : defaultTtlFor(mode, accessory, source);
+    updatedAtMs = millis();
+    expiresAtMs = updatedAtMs + ttlMs;
+    active = true;
+    expired = false;
+  }
+
+  void clear(const String& why = "cleared") {
+    mode = "normal";
+    mood = "";
+    accessory = "none";
+    motion = "";
+    reason = why;
+    source = "none";
+    energy = -1;
+    attention = -1;
+    stress = -1;
+    ttlMs = 0;
+    expiresAtMs = 0;
+    updatedAtMs = millis();
+    active = false;
+    expired = (why == "expired");
+  }
+
+  void update(unsigned long now) {
+    if (active && ttlMs > 0 && (long)(now - expiresAtMs) >= 0) {
+      clear("expired");
+    }
+  }
+
+  unsigned long ageMs(unsigned long now) const {
+    if (updatedAtMs == 0) return 0;
+    return now - updatedAtMs;
+  }
+
+  unsigned long remainingMs(unsigned long now) const {
+    if (!active || ttlMs == 0) return 0;
+    if ((long)(now - expiresAtMs) >= 0) return 0;
+    return expiresAtMs - now;
+  }
+
+  template <typename TDoc>
+  void addJson(TDoc& doc, const char* fallbackMood) {
+    unsigned long now = millis();
+    doc["companion_mode"] = active ? mode : "normal";
+    doc["expression_mood"] = active && mood.length() ? mood : fallbackMood;
+    doc["expression_energy"] = active ? energy : -1;
+    doc["expression_attention"] = active ? attention : -1;
+    doc["expression_stress"] = active ? stress : -1;
+    doc["expression_accessory"] = active ? accessory : "none";
+    doc["expression_motion"] = active ? motion : "none";
+    doc["expression_reason"] = active ? reason : (expired ? "expired" : "");
+    doc["expression_source"] = active ? source : "none";
+    doc["expression_age_ms"] = ageMs(now);
+    doc["expression_ttl_ms"] = active ? ttlMs : 0;
+    doc["expression_ttl_remaining_ms"] = remainingMs(now);
+    doc["expression_expired"] = expired;
+  }
+
+  void drawExpressionFace(DisplayEngine& display, Mood baseMood, unsigned long now, const String& sceneName) {
+    if (!display.screenOn || sceneName != "face" || !active) return;
+    U8G2& o = display.oled;
+    o.setDrawColor(1);
+    drawExpressionEyes(o, baseMood, now);
+    drawExpressionMouth(o, baseMood, now);
+    drawExpressionAccessory(o, now);
+    drawExpressionMotion(o, now);
+    o.sendBuffer();
+  }
+
+private:
+  bool isMood(const char* value) const {
+    return mood == value || mode == value;
+  }
+
+  int bob(unsigned long now, int amplitude = 2, unsigned long rate = 260) const {
+    if (motion == "bounce") return ((now / rate) % 2) ? -amplitude : amplitude;
+    if (motion == "breathe") return ((now / 650) % 2) ? 1 : 0;
+    return 0;
+  }
+
+  void drawExpressionEyes(U8G2& o, Mood baseMood, unsigned long now) {
+    int y = 28 + bob(now);
+    if (motion == "slow_blink" && ((now / 1800) % 5) == 0) {
+      o.drawHLine(33, y, 22);
+      o.drawHLine(73, y, 22);
+      return;
+    }
+    if (accessory == "code" || isMood("focus")) {
+      o.drawFrame(30, y - 8, 28, 13);
+      o.drawFrame(70, y - 8, 28, 13);
+      o.drawBox(42, y - 3, 5, 5);
+      o.drawBox(82, y - 3, 5, 5);
+      o.drawHLine(33, y - 11, 22);
+      o.drawHLine(73, y - 11, 22);
+    } else if (accessory == "music" || isMood("happy")) {
+      o.drawRFrame(31, y - 10, 27, 18, 6);
+      o.drawRFrame(70, y - 10, 27, 18, 6);
+      o.drawDisc(43, y - 1, 3);
+      o.drawDisc(82, y - 1, 3);
+    } else if (accessory == "moon" || isMood("sleepy") || isMood("sleep")) {
+      o.drawHLine(32, y, 24);
+      o.drawHLine(72, y, 24);
+      o.drawLine(32, y, 36, y + 2);
+      o.drawLine(92, y, 96, y + 2);
+    } else if (accessory == "wifi" || isMood("confused")) {
+      o.drawCircle(43, y - 1, 7);
+      o.drawFrame(73, y - 8, 20, 14);
+      o.drawStr(101, 18, "?");
+    } else if (accessory == "heat" || isMood("hot") || baseMood == MOOD_HOT) {
+      o.drawLine(31, y - 5, 55, y - 9);
+      o.drawLine(72, y - 9, 96, y - 5);
+      o.drawBox(39, y - 1, 7, 4);
+      o.drawBox(82, y - 1, 7, 4);
+    } else if (accessory == "ota" || isMood("thinking")) {
+      o.drawCircle(43, y - 2, 7);
+      o.drawCircle(83, y - 2, 7);
+      o.drawDisc(43, y - 2, 2);
+      o.drawDisc(83, y - 2, 2);
+      o.drawStr(99, 16, "...");
+    }
+  }
+
+  void drawExpressionMouth(U8G2& o, Mood baseMood, unsigned long now) {
+    int y = 48 + bob(now, 1, 420);
+    if (accessory == "music" || isMood("happy")) {
+      o.drawLine(51, y, 57, y + 3);
+      o.drawLine(57, y + 3, 71, y + 3);
+      o.drawLine(71, y + 3, 77, y);
+    } else if (accessory == "heat" || isMood("hot") || baseMood == MOOD_HOT) {
+      o.drawRFrame(58, y - 4, 13, 9, 3);
+    } else if (accessory == "wifi" || isMood("confused")) {
+      o.drawHLine(56, y, 14);
+      o.drawPixel(74, y + ((now / 300) % 2));
+    } else if (accessory == "ota" || isMood("thinking")) {
+      o.drawDisc(56, y, 1);
+      o.drawDisc(64, y, 1);
+      o.drawDisc(72, y, 1);
+    } else if (accessory == "moon" || isMood("sleepy") || isMood("sleep")) {
+      o.drawHLine(57, y, 14);
+    } else {
+      o.drawHLine(53, y, 22);
+    }
+  }
+
+  void drawExpressionAccessory(U8G2& o, unsigned long now) {
+    o.setFont(u8g2_font_5x8_tr);
+    if (accessory == "music") {
+      int b = (motion == "bounce") ? ((now / 180) % 3) : 0;
+      o.drawLine(10, 5 - b, 10, 15 - b);
+      o.drawLine(10, 5 - b, 18, 7 - b);
+      o.drawDisc(8, 16 - b, 2);
+      o.drawLine(116, 9 + b, 116, 20 + b);
+      o.drawLine(116, 9 + b, 123, 11 + b);
+      o.drawDisc(114, 21 + b, 2);
+    } else if (accessory == "code") {
+      int blink = (now / 450) % 2;
+      o.drawStr(4, 61, blink ? ">_" : ">");
+    } else if (accessory == "wifi" || accessory == "network") {
+      bool on = (now / 350) % 2;
+      if (on) {
+        o.drawCircle(115, 12, 3);
+        o.drawCircle(115, 12, 6);
+        o.drawLine(109, 18, 121, 6);
+      }
+    } else if (accessory == "moon") {
+      o.drawDisc(112, 12, 7);
+      o.setDrawColor(0);
+      o.drawDisc(116, 9, 7);
+      o.setDrawColor(1);
+    } else if (accessory == "heat") {
+      int wave = (now / 180) % 4;
+      o.drawLine(8, 10 + wave, 11, 5);
+      o.drawLine(11, 5, 14, 10 + wave);
+      o.drawLine(118, 11 - wave, 121, 5);
+      o.drawLine(121, 5, 124, 11 - wave);
+      o.drawDisc(99, 33 + wave, 2);
+      o.drawLine(99, 29 + wave, 96, 24 + wave);
+    } else if (accessory == "ota") {
+      int w = (now / 180) % 22;
+      o.drawFrame(102, 4, 22, 6);
+      o.drawBox(103, 5, w, 4);
+    }
+  }
+
+  void drawExpressionMotion(U8G2& o, unsigned long now) {
+    if (motion == "alert") {
+      if ((now / 300) % 2) o.drawFrame(0, 0, 128, 64);
+    } else if (motion == "progress") {
+      int w = (now / 120) % 128;
+      o.drawHLine(0, 63, w);
+    } else if (motion == "breathe") {
+      int w = 18 + ((now / 650) % 2) * 4;
+      o.drawHLine(55, 59, w);
+    } else if (motion == "bounce") {
+      o.drawHLine(45, 60 + ((now / 180) % 2), 38);
+    }
+  }
+};
+
 unsigned long lastMqttAttemptMs = 0;
 uint8_t mqttFailCount = 0;
 unsigned long lastPetStateMs = 0;
@@ -1341,68 +1579,10 @@ unsigned long lastLegacyOnlineMs = 0;
 unsigned long lastFaceFrameMs = 0;
 unsigned long lastNetworkHintMs = 0;
 String companionModeHint = "normal";
-String expressionMoodHint = "";
-int expressionEnergyHint = -1;
-int expressionAttentionHint = -1;
-int expressionStressHint = -1;
-String expressionAccessoryHint = "";
-String expressionMotionHint = "";
-String expressionReasonHint = "";
+ExpressionEngine expressionEngine;
 String displaySourceHint = "face";
 String lastCommandSource = "";
 unsigned long lastManualActionMs = 0;
-
-void drawExpressionOverlay(unsigned long now) {
-  if (!display.screenOn) return;
-  if (sceneEngine.sceneName() != "face") return;
-  if (expressionAccessoryHint.length() == 0 && expressionMotionHint.length() == 0) return;
-  U8G2& o = display.oled;
-  o.setDrawColor(1);
-  o.setFont(u8g2_font_5x8_tr);
-
-  if (expressionAccessoryHint == "music") {
-    int bounce = (expressionMotionHint == "bounce") ? ((now / 180) % 3) : 0;
-    o.drawLine(10, 5 - bounce, 10, 15 - bounce);
-    o.drawLine(10, 5 - bounce, 18, 7 - bounce);
-    o.drawDisc(8, 16 - bounce, 2);
-    o.drawLine(116, 9 + bounce, 116, 20 + bounce);
-    o.drawLine(116, 9 + bounce, 123, 11 + bounce);
-    o.drawDisc(114, 21 + bounce, 2);
-  } else if (expressionAccessoryHint == "code") {
-    int blink = (now / 450) % 2;
-    o.drawStr(4, 61, blink ? ">_" : ">");
-  } else if (expressionAccessoryHint == "wifi" || expressionAccessoryHint == "network") {
-    bool on = (now / 350) % 2;
-    if (on) {
-      o.drawCircle(115, 12, 3);
-      o.drawCircle(115, 12, 6);
-      o.drawLine(109, 18, 121, 6);
-    }
-  } else if (expressionAccessoryHint == "moon") {
-    o.drawDisc(112, 12, 7);
-    o.setDrawColor(0);
-    o.drawDisc(116, 9, 7);
-    o.setDrawColor(1);
-  } else if (expressionAccessoryHint == "heat") {
-    int wave = (now / 180) % 4;
-    o.drawLine(8, 10 + wave, 11, 5);
-    o.drawLine(11, 5, 14, 10 + wave);
-    o.drawLine(118, 11 - wave, 121, 5);
-    o.drawLine(121, 5, 124, 11 - wave);
-  } else if (expressionAccessoryHint == "ota") {
-    int w = (now / 180) % 22;
-    o.drawFrame(102, 4, 22, 6);
-    o.drawBox(103, 5, w, 4);
-  }
-
-  if (expressionMotionHint == "alert") {
-    if ((now / 300) % 2) o.drawFrame(0, 0, 128, 64);
-  } else if (expressionMotionHint == "progress") {
-    int w = (now / 120) % 128;
-    o.drawHLine(0, 63, w);
-  }
-  o.sendBuffer();
-}
 
 // ========================= MQTT Bridge =========================
 const char* networkReason() {
@@ -1413,7 +1593,7 @@ const char* networkReason() {
 }
 
 void publishPetState(bool retain) {
-  StaticJsonDocument<2048> doc;
+  StaticJsonDocument<3072> doc;
   doc["v"] = 1;
   doc["id"] = Config::DEVICE_ID;
   doc["fw"] = Config::FW_NAME;
@@ -1445,19 +1625,12 @@ void publishPetState(bool retain) {
   doc["last_mac_state_age_ms"] = macLink.stateAgeMs();
   doc["temp_c_seen"] = macLink.tempValid() ? macLink.tempC : -1;
   doc["mqtt_connected"] = mqttClient.connected();
-  doc["companion_mode"] = companionModeHint;
-  doc["expression_mood"] = expressionMoodHint.length() ? expressionMoodHint : moodName(faceEngine.mood);
-  doc["expression_energy"] = expressionEnergyHint;
-  doc["expression_attention"] = expressionAttentionHint;
-  doc["expression_stress"] = expressionStressHint;
-  doc["expression_accessory"] = expressionAccessoryHint;
-  doc["expression_motion"] = expressionMotionHint;
-  doc["expression_reason"] = expressionReasonHint;
+  expressionEngine.addJson(doc, moodName(faceEngine.mood));
   doc["display_source"] = displaySourceHint;
   doc["last_display_source"] = displaySourceHint;
   doc["last_command_source"] = lastCommandSource;
   doc["last_manual_action_age_ms"] = lastManualActionMs ? (millis() - lastManualActionMs) : 0;
-  char buf[2048];
+  char buf[3072];
   size_t n = serializeJson(doc, buf);
   mqttClient.publish("bkb/desk1/pet/state", (const uint8_t*)buf, n, retain);
 }
@@ -1467,7 +1640,7 @@ void publishLegacyOnline(const char* status) {
 }
 
 void publishTelemetry() {
-  StaticJsonDocument<2048> doc;
+  StaticJsonDocument<3072> doc;
   doc["v"] = 1;
   doc["id"] = Config::DEVICE_ID;
   doc["fw"] = Config::FW_NAME;
@@ -1499,19 +1672,12 @@ void publishTelemetry() {
   doc["fan_pct"] = fanController.fanPct;
   doc["last_mac_state_age_ms"] = macLink.stateAgeMs();
   doc["temp_c_seen"] = macLink.tempValid() ? macLink.tempC : -1;
-  doc["companion_mode"] = companionModeHint;
-  doc["expression_mood"] = expressionMoodHint.length() ? expressionMoodHint : moodName(faceEngine.mood);
-  doc["expression_energy"] = expressionEnergyHint;
-  doc["expression_attention"] = expressionAttentionHint;
-  doc["expression_stress"] = expressionStressHint;
-  doc["expression_accessory"] = expressionAccessoryHint;
-  doc["expression_motion"] = expressionMotionHint;
-  doc["expression_reason"] = expressionReasonHint;
+  expressionEngine.addJson(doc, moodName(faceEngine.mood));
   doc["display_source"] = displaySourceHint;
   doc["last_display_source"] = displaySourceHint;
   doc["last_command_source"] = lastCommandSource;
   doc["last_manual_action_age_ms"] = lastManualActionMs ? (millis() - lastManualActionMs) : 0;
-  char buf[2048];
+  char buf[3072];
   size_t n = serializeJson(doc, buf);
   mqttClient.publish("bkb/desk1/pet/telemetry", (const uint8_t*)buf, n, false);
 }
@@ -1633,21 +1799,14 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
       configPortal.stop(display);
       publishPetState(true);
     } else if (action == "mode_hint") {
-      companionModeHint = String(doc["mode"] | "normal");
-      expressionMoodHint = String(doc["mood"] | companionModeHint);
-      expressionEnergyHint = doc["energy"] | expressionEnergyHint;
-      expressionAttentionHint = doc["attention"] | expressionAttentionHint;
-      expressionStressHint = doc["stress"] | expressionStressHint;
-      expressionAccessoryHint = String(doc["accessory"] | "");
-      expressionMotionHint = String(doc["motion"] | "");
-      expressionReasonHint = String(doc["reason"] | "");
+      expressionEngine.apply(doc);
+      companionModeHint = expressionEngine.mode;
       displaySourceHint = String(doc["source"] | "companion");
       screenPolicy.wake(display);
-      if (expressionAccessoryHint == "wifi" || expressionAccessoryHint == "network") {
-        sceneEngine.showText("网络状态\n需要检查", 5000, "bubble", "expression");
-      } else if (expressionAccessoryHint == "music") {
-        sceneEngine.showText("♪\nMusic", 2500, "bubble", "expression");
-      }
+      publishPetState(true);
+    } else if (action == "clear_expression") {
+      expressionEngine.clear("cleared");
+      companionModeHint = "normal";
       publishPetState(true);
     } else if (action == "reboot") {
       publishPetState(true);
@@ -1766,6 +1925,7 @@ void loop() {
     display.drawText("Mac stale", "age ms", String(macLink.stateAgeMs()), "Node-RED?");
   }
 
+  expressionEngine.update(now);
   bool sceneCurrentlyActive = sceneEngine.active(now);
   faceEngine.updateDecision(macLink, runtimeConfig, sceneEngine.sceneMood(), sceneCurrentlyActive);
   if (sceneEngine.shouldYieldToFace(faceEngine.mood)) sceneEngine.cancel();
@@ -1778,7 +1938,7 @@ void loop() {
   if (display.screenOn && !sceneActive && now - lastFaceFrameMs >= Config::FACE_FRAME_MS) {
     lastFaceFrameMs = now;
     faceEngine.draw(display);
-    drawExpressionOverlay(now);
+    expressionEngine.drawExpressionFace(display, faceEngine.mood, now, sceneEngine.sceneName());
   }
 
   if (mqttClient.connected() && now - lastLegacyOnlineMs >= Config::LEGACY_ONLINE_MS) {

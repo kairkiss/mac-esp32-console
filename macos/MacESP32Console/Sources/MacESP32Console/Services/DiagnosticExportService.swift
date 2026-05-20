@@ -36,6 +36,7 @@ struct DiagnosticExportService {
         try writeJSON(performance.dictionary, to: folder.appendingPathComponent("mac_performance.json"))
         try writeJSON(macContext.dictionary, to: folder.appendingPathComponent("mac_context.json"))
         try writeJSON(companionState.dictionary, to: folder.appendingPathComponent("companion_state.json"))
+        try writeJSON(expressionStateDictionary(companionState: companionState, deviceStatus: deviceStatus), to: folder.appendingPathComponent("expression_state.json"))
         try writeJSON(["events": companionTimeline.map(\.dictionary)], to: folder.appendingPathComponent("timeline.json"))
         try writeJSON(["events": displayEvents.map(\.dictionary)], to: folder.appendingPathComponent("display_timeline.json"))
         try writeJSON(otaStatus.dictionary, to: folder.appendingPathComponent("ota_status.json"))
@@ -174,9 +175,33 @@ private extension ExpressionState {
             "social": social,
             "accessory": accessory,
             "motion": motion,
-            "reason": reason
+            "reason": reason,
+            "ttl_ms": ttlMs,
+            "source": source
         ]
     }
+}
+
+private func expressionStateDictionary(companionState: CompanionState, deviceStatus: DeviceStatusSnapshot) -> [String: Any] {
+    [
+        "app_expression": companionState.expression.dictionary,
+        "esp32_expression": [
+            "mood": deviceStatus.expressionMood,
+            "energy": deviceStatus.expressionEnergy,
+            "attention": deviceStatus.expressionAttention,
+            "stress": deviceStatus.expressionStress,
+            "accessory": deviceStatus.expressionAccessory,
+            "motion": deviceStatus.expressionMotion,
+            "reason": deviceStatus.expressionReason,
+            "age_ms": deviceStatus.expressionAgeMs,
+            "ttl_ms": deviceStatus.expressionTtlMs,
+            "ttl_remaining_ms": deviceStatus.expressionTtlRemainingMs,
+            "source": deviceStatus.expressionSource,
+            "expired": deviceStatus.expressionExpired
+        ],
+        "last_display_source": deviceStatus.lastDisplaySource,
+        "last_command_source": deviceStatus.lastCommandSource
+    ]
 }
 
 private extension MacContextSnapshot {

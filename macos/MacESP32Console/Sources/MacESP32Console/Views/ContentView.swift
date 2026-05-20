@@ -1413,6 +1413,35 @@ private struct TestWidgetsPanel: View {
                         .buttonStyle(.bordered)
                     }
                 }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Expression Engine 测试")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 8)], spacing: 8) {
+                        Button("Focus Code") {
+                            Task { await store.sendExpressionPreset(title: "Focus Code", mode: "coding", mood: "focus", energy: 70, attention: 92, stress: 25, accessory: "code", motion: "breathe", reason: "manual focus/code test", ttlMs: 60_000) }
+                        }
+                        Button("Music Bounce") {
+                            Task { await store.sendExpressionPreset(title: "Music Bounce", mode: "music", mood: "happy", energy: 78, attention: 55, stress: 8, accessory: "music", motion: "bounce", reason: "manual music/bounce test", ttlMs: 60_000) }
+                        }
+                        Button("Night Sleepy") {
+                            Task { await store.sendExpressionPreset(title: "Night Sleepy", mode: "night", mood: "sleepy", energy: 24, attention: 30, stress: 5, accessory: "moon", motion: "slow_blink", reason: "manual night/sleepy test", ttlMs: 60_000) }
+                        }
+                        Button("Wi-Fi Alert") {
+                            Task { await store.sendExpressionPreset(title: "Wi-Fi Alert", mode: "networkError", mood: "confused", energy: 45, attention: 90, stress: 70, accessory: "wifi", motion: "alert", reason: "manual wifi alert test", ttlMs: 60_000) }
+                        }
+                        Button("Heat Alert") {
+                            Task { await store.sendExpressionPreset(title: "Heat Alert", mode: "thermalAlert", mood: "hot", energy: 62, attention: 95, stress: 82, accessory: "heat", motion: "alert", reason: "manual heat alert test", ttlMs: 60_000) }
+                        }
+                        Button("OTA Progress") {
+                            Task { await store.sendExpressionPreset(title: "OTA Progress", mode: "ota", mood: "thinking", energy: 45, attention: 92, stress: 35, accessory: "ota", motion: "progress", reason: "manual ota progress test", ttlMs: 60_000) }
+                        }
+                        Button("Clear Expression") {
+                            Task { await store.clearExpression() }
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
                 Button {
                     Task { await store.sendMetricDashboardWidget() }
                 } label: {
@@ -1483,9 +1512,16 @@ private struct DeviceStatusPanel: View {
                     DeviceFact(title: "Temp seen", value: store.deviceStatus.tempSeen)
                     DeviceFact(title: "Expr Mood", value: store.deviceStatus.expressionMood)
                     DeviceFact(title: "Expr Energy", value: store.deviceStatus.expressionEnergy)
+                    DeviceFact(title: "Expr Attention", value: store.deviceStatus.expressionAttention)
                     DeviceFact(title: "Expr Stress", value: store.deviceStatus.expressionStress)
                     DeviceFact(title: "Expr Accessory", value: store.deviceStatus.expressionAccessory)
                     DeviceFact(title: "Expr Motion", value: store.deviceStatus.expressionMotion)
+                    DeviceFact(title: "Expr Source", value: store.deviceStatus.expressionSource)
+                    DeviceFact(title: "Expr Age", value: store.deviceStatus.expressionAgeMs)
+                    DeviceFact(title: "Expr TTL", value: store.deviceStatus.expressionTtlMs)
+                    DeviceFact(title: "Expr Left", value: store.deviceStatus.expressionTtlRemainingMs)
+                    DeviceFact(title: "Expr Expired", value: store.deviceStatus.expressionExpired)
+                    DeviceFact(title: "Expr Reason", value: store.deviceStatus.expressionReason)
                     DeviceFact(title: "Display Source", value: store.deviceStatus.displaySource)
                     DeviceFact(title: "Last Display", value: store.deviceStatus.lastDisplaySource)
                     DeviceFact(title: "Last Command", value: store.deviceStatus.lastCommandSource)

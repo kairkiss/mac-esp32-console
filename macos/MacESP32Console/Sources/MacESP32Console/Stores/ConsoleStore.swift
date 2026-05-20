@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.0.0"
+    let appVersion = "v7.1.0-alpha1"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -442,6 +442,19 @@ final class ConsoleStore: ObservableObject {
         - Config Portal Age: \(deviceStatus.configPortalAgeLabel)
         - Config Portal Timeout: \(deviceStatus.configPortalTimeoutLabel)
 
+        ## Expression
+        - Mood: \(deviceStatus.expressionMood)
+        - Energy: \(deviceStatus.expressionEnergy)
+        - Attention: \(deviceStatus.expressionAttention)
+        - Stress: \(deviceStatus.expressionStress)
+        - Accessory: \(deviceStatus.expressionAccessory)
+        - Motion: \(deviceStatus.expressionMotion)
+        - Reason: \(deviceStatus.expressionReason)
+        - Source: \(deviceStatus.expressionSource)
+        - Age: \(deviceStatus.expressionAgeMs) ms
+        - TTL Remaining: \(deviceStatus.expressionTtlRemainingMs) ms
+        - Expired: \(deviceStatus.expressionExpired)
+
         ## OTA
         - FW Version: \(otaStatus.fwVersion)
         - Supported: \(otaStatus.otaSupported)
@@ -502,6 +515,53 @@ final class ConsoleStore: ObservableObject {
     func sendTestExpression(_ name: String) async {
         let text = "Expression\n\(name.uppercased())\nMac-ESP32"
         enqueueDisplayText(text, style: .bubble, durationMs: 6000, source: .console)
+    }
+
+    func sendExpressionPreset(
+        title: String,
+        mode: String,
+        mood: String,
+        energy: Int,
+        attention: Int,
+        stress: Int,
+        accessory: String,
+        motion: String,
+        reason: String,
+        ttlMs: Int = 60_000
+    ) async {
+        do {
+            try await NodeRedClient(baseURL: nodeRedURL).sendExpressionHint(
+                mode: mode,
+                mood: mood,
+                energy: energy,
+                attention: attention,
+                stress: stress,
+                accessory: accessory,
+                motion: motion,
+                reason: reason,
+                ttlMs: ttlMs,
+                source: "manual_test"
+            )
+            log("Expression hint sent", detail: "\(title): \(mood)/\(accessory)/\(motion)", category: .device, level: .success)
+            recordTimeline(source: .user, kind: .manualAction, mode: CompanionMode(rawValue: mode) ?? .normal, title: "Expression: \(title)", detail: reason, severity: .success)
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            await refreshDeviceStatus()
+        } catch {
+            log("Expression hint failed", detail: error.localizedDescription, category: .device, level: .error)
+            recordTimeline(source: .user, kind: .deviceAction, mode: companionState.mode, title: "Expression 发送失败", detail: error.localizedDescription, severity: .error)
+        }
+    }
+
+    func clearExpression() async {
+        do {
+            try await NodeRedClient(baseURL: nodeRedURL).clearExpression(source: "manual_test")
+            log("Expression hint cleared", category: .device, level: .success)
+            recordTimeline(source: .user, kind: .manualAction, mode: .normal, title: "清除 Expression", detail: "回到普通 face", severity: .success)
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            await refreshDeviceStatus()
+        } catch {
+            log("Clear expression failed", detail: error.localizedDescription, category: .device, level: .error)
+        }
     }
 
     func setCompanionMode(_ mode: CompanionMode?) async {
