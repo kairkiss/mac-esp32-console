@@ -73,7 +73,7 @@ Home should tell the user:
 
 If there is no action required, Home should say `桌面机器人运行正常。`
 
-## rc2 Quiet Logs
+## Quiet Logs
 
 Timeline and logs have separate jobs:
 
@@ -82,7 +82,7 @@ Timeline and logs have separate jobs:
 
 Normal pages should not render endless log lists. The app shows a log summary and recent 10 entries only. Full logs are exported on demand.
 
-## rc2 Daily Health
+## Daily Health
 
 The Home page should make long-running behavior visible without becoming noisy:
 

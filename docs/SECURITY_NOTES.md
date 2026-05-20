@@ -6,7 +6,7 @@ Do not commit Wi-Fi passwords, Telegram tokens, DeepSeek keys or OTA tokens. The
 
 ## OTA
 
-v7.0.0-rc2 supports an `X-OTA-Token` shared secret.
+v7.0.0 supports an `X-OTA-Token` shared secret.
 
 - If no token is configured, `/ota/status` reports `security_level=open_lan_alpha`.
 - If a token is configured, `/ota/status` reports `security_level=token_required`.
@@ -33,7 +33,7 @@ The Telegram bridge is deny-by-default when no chat allow-list is configured. Th
 
 Diagnostic exports include status snapshots, timeline, permission health and policy summaries. They must not include Wi-Fi passwords, Telegram tokens, DeepSeek API keys or OTA tokens.
 
-rc2 adds structured log export. Exported logs are redacted with best-effort patterns for:
+v7.0.0 adds structured log export. Exported logs are redacted with best-effort patterns for:
 
 - Wi-Fi passwords
 - Telegram bot tokens

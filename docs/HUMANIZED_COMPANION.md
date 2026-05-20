@@ -88,9 +88,9 @@ The companion timeline records:
 
 This avoids mystery automation: the app can show why the OLED changed.
 
-## rc2 Expression Preview
+## Expression Preview
 
-rc2 keeps the native ESP32 FaceEngine intact and adds only small expression overlays driven by App expression hints:
+v7.0.0 keeps the native ESP32 FaceEngine intact and adds only small expression overlays driven by App expression hints:
 
 - `music` shows a small music hint.
 - `code` shows a cursor/code hint.

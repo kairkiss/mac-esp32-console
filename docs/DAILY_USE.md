@@ -60,9 +60,9 @@ Use Home for common actions:
 
 Setup AP is for configuration only. Close it after use.
 
-## rc2 Quiet Logs
+## Quiet Logs
 
-Log panels are not meant to be a live terminal. In rc2 each page shows a compact log summary by default:
+Log panels are not meant to be a live terminal. In v7.0.0 each page shows a compact log summary by default:
 
 - total logs
 - warning count
@@ -71,7 +71,7 @@ Log panels are not meant to be a live terminal. In rc2 each page shows a compact
 
 Open `显示最近 10 条` only when checking recent activity. Use `导出本板块` or `导出全部` for full logs. Exported logs are redacted before writing to disk.
 
-## rc2 Daily Health Summary
+## Daily Health Summary
 
 Home shows the past hour of normal-use behavior:
 

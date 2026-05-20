@@ -23,7 +23,7 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 中文简介：这是一个本地优先的 Mac 桌面状态屏 / ESP32 桌宠项目。Mac 负责采集状态和处理高级逻辑，Node-RED 负责状态编排与 HTTP API，MQTT 负责通信，ESP32 负责本地表情引擎、OLED 渲染、设备状态与 failsafe。
 
-Current version: `v7.0.0-rc2`
+Current version: `v7.0.0`
 
 ---
 
@@ -83,33 +83,29 @@ Recommended v7 tool entrypoints:
 ./tools/doctor.sh
 ./tools/deploy_runtime.sh
 ./tools/rollback_runtime.sh
-./tools/package_release.sh 7.0.0-rc2
+./tools/package_release.sh 7.0.0
 ```
 
-### v7.0.0-rc2 additions
+### v7.0.0 Stable Release
 
-- Product Mode / 人性化产品模式，把工具面板组织成桌面机器人首页。
-- Smart Orchestrator / 智能调度器，统一 Mac 状态、Apple Context、设备状态、Telegram、Shortcuts、OTA 和 quiet hours。
-- Display Timeline / 屏幕事件时间线，让自动行为能解释“为什么显示”。
-- Mood Engine / 情绪引擎，在 App 层输出 energy、attention、stress、accessory 和 motion。
-- Mac Context 自动联动：编程、音乐、日程、夜间、网络异常场景自动切换。
-- Telegram / Shortcuts 统一命令层。
-- Quiet Hours / 夜间安静策略，减少自动打扰。
-- Human-readable error states / 人类可读错误状态。
-- Companion Home / 产品化首页。
-- Companion Integration Polish: priority candidates, lock/night/thermal fixes, richer timeline coverage, ESP32 expression hints, and release validation polish.
-- Daily Companion Stabilization: fixed Spotify/Music AppleScript location prompts, added Mac ecosystem permission health, anti-spam automation policy, manual override grace, richer permission/suppression timeline, and OTA/Setup AP/Telegram/Shortcuts daily-use polish.
-- Product Release Candidate: clearer Home status, first-run guidance, daily behavior summary, user-facing docs, release checklist, safer diagnostics and packaged install notes.
-- Quiet Logs: page logs are collapsed by default, only the latest 10 entries are shown in-app, and full logs are exported on demand.
-- Daily Health Summary: the Home page summarizes the last hour of automation, suppression, errors, OLED updates, Telegram, Shortcuts, network changes and permission warnings.
-- Log redaction: exported logs and diagnostic packages redact obvious tokens, keys, passwords and authorization headers.
-- Companion stability polish: automatic scenes stay quieter during daily use and manual actions keep a short protection window.
-- Expression preview polish: ESP32 shows lightweight accessory/motion hints for music, code, Wi-Fi, moon, heat and OTA states.
+- Product Home / 桌面机器人首页
+- Smart Orchestrator / 智能调度器
+- Display Timeline / 可解释行为时间线
+- Quiet Logs / 安静日志
+- Daily Health Summary / 常驻健康摘要
+- ESP32 OTA / 局域网固件升级
+- Telegram Remote / 远程控制
+- Shortcuts Endpoint / 快捷指令基础入口
+- Mac Context / App、窗口、音乐、日历上下文
+- Expression Preview / 轻量表情联动
+- Diagnostics Export / 诊断包导出
+
+This is the first stable daily release. It keeps the system local-first and focused on a single trusted Mac + ESP32 desk companion.
 
 See:
 
 ```text
-docs/V7_0_RC2_PLAN.md
+docs/KNOWN_LIMITS.md
 docs/INSTALL.md
 docs/FIRST_RUN.md
 docs/DAILY_USE.md
@@ -323,7 +319,7 @@ This project is designed to run mainly on your own Mac and local network. Keep l
 A release may include source tag, release notes and a packaged macOS app zip if locally buildable.
 
 ```sh
-./tools/package_release.sh 7.0.0-rc2
+./tools/package_release.sh 7.0.0
 ```
 
 ---

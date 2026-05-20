@@ -1,6 +1,6 @@
 # ESP32 OTA Update
 
-v7.0.0-rc2 keeps multipart OTA upload and simple OTA token, and presents OTA as a user-facing update path.
+v7.0.0 keeps multipart OTA upload and simple OTA token, and presents OTA as a user-facing update path.
 
 ## Endpoints
 
@@ -17,7 +17,7 @@ POST /ota/upload
 {
   "ok": true,
   "fw": "v6.4-control-center",
-  "fw_version": "v7.0.0-rc2",
+  "fw_version": "v7.0.0",
   "free_heap": 123456,
   "sketch_size": 900000,
   "free_sketch_space": 1200000,
@@ -63,7 +63,7 @@ If `/ota/status` reports unsupported or `free_sketch_space` is smaller than the 
 
 Future releases can add signed firmware, dual-partition rollback, and update history.
 
-## rc2 Notes
+## Stable Release Notes
 
 OTA UI messages are intentionally concise. Status query, upload success and upload failure are written to structured logs and Timeline. The diagnostic package includes `ota_logs.json` plus `ota_status.json`.
 

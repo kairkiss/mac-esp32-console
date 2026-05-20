@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/macos/MacESP32Console"
-RAW_VERSION="${1:-7.0.0-rc2}"
+RAW_VERSION="${1:-7.0.0}"
 VERSION="${RAW_VERSION#v}"
 VERSION_LABEL="v${VERSION}"
 shift || true
@@ -47,15 +47,15 @@ require_contains() {
 require_contains "$ROOT/README.md" 'Current version: `'"$VERSION_LABEL"'`' "README Current version"
 require_contains "$ROOT/esp32/bkb_desk_pet_v6_lite/bkb_desk_pet_v6_lite.ino" 'FW_VERSION = "'"$VERSION_LABEL"'"' "ESP32 FW_VERSION"
 require_contains "$PROJECT/script/build_and_run.sh" 'APP_VERSION="${APP_VERSION:-'"$VERSION_LABEL"'}"' "build_and_run Info.plist version source"
-if [[ ! -f "$ROOT/docs/V7_0_RC2_PLAN.md" ]]; then
-  warn "docs/V7_0_RC2_PLAN.md is missing"
+if [[ ! -f "$ROOT/docs/KNOWN_LIMITS.md" ]]; then
+  warn "docs/KNOWN_LIMITS.md is missing"
 fi
-for required_doc in INSTALL.md FIRST_RUN.md DAILY_USE.md TROUBLESHOOTING.md RELEASE_CHECKLIST.md TELEGRAM.md SECURITY_NOTES.md OTA_UPDATE.md SHORTCUTS_INTEGRATION.md; do
+for required_doc in INSTALL.md FIRST_RUN.md DAILY_USE.md TROUBLESHOOTING.md RELEASE_CHECKLIST.md TELEGRAM.md SECURITY_NOTES.md OTA_UPDATE.md SHORTCUTS_INTEGRATION.md KNOWN_LIMITS.md; do
   if [[ ! -f "$ROOT/docs/$required_doc" ]]; then
     warn "docs/$required_doc is missing"
   fi
 done
-if grep -R "package_release.sh 7\\.0\\.0-\\(alpha\\|beta\\|rc1\\)" "$ROOT/README.md" "$ROOT/docs" >/dev/null 2>&1; then
+if grep -R "Current version: .*v7\\.0\\.0-rc2\\|package_release.sh 7\\.0\\.0-\\(alpha\\|beta\\|rc\\)" "$ROOT/README.md" "$ROOT/docs/INSTALL.md" "$ROOT/docs/FIRST_RUN.md" "$ROOT/docs/DAILY_USE.md" "$ROOT/docs/TROUBLESHOOTING.md" "$ROOT/docs/RELEASE_CHECKLIST.md" "$ROOT/docs/SECURITY_NOTES.md" "$ROOT/docs/OTA_UPDATE.md" "$ROOT/docs/SHORTCUTS_INTEGRATION.md" "$ROOT/docs/TELEGRAM.md" "$ROOT/docs/PRODUCT_BEHAVIOR.md" "$ROOT/docs/HUMANIZED_COMPANION.md" "$ROOT/docs/MAC_ECOSYSTEM_DISPLAY.md" >/dev/null 2>&1; then
   echo "stale package_release example found in README/docs" >&2
   exit 2
 fi
@@ -116,7 +116,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$VERSION_LABEL</string>
   <key>CFBundleVersion</key>
-  <string>8002</string>
+  <string>9000</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSCalendarsUsageDescription</key>
@@ -134,7 +134,7 @@ PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 
 PLIST_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
 PLIST_BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
 [[ "$PLIST_VERSION" == "$VERSION_LABEL" ]] || { echo "Info.plist version mismatch: $PLIST_VERSION" >&2; exit 2; }
-[[ "$PLIST_BUILD" == "8002" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
+[[ "$PLIST_BUILD" == "9000" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
 [[ "$PLIST_BUNDLE" == "$BUNDLE_ID" ]] || { echo "Info.plist bundle id mismatch: $PLIST_BUNDLE" >&2; exit 2; }
 
 SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -148,24 +148,46 @@ Git commit: ${SHA}
 
 ## Highlights
 
-- Quiet Logs release candidate polish for daily use.
-- Page logs are collapsed by default and show only the latest 10 entries.
-- Full app/category logs can be exported with redaction.
-- Daily Health Summary shows the last hour of automation, suppression, errors and remote commands.
-- Companion stability polish for automatic scenes, Telegram, Shortcuts, OTA and setup AP.
-- ESP32 expression preview adds lightweight accessory/motion feedback.
-- Release script validates generated App Info.plist, docs and stale release examples.
+- First stable daily release.
+- Local-first Mac + ESP32 OLED companion.
+- Product Home.
+- Smart Orchestrator.
+- Quiet Logs.
+- Daily Health Summary.
+- ESP32 OTA.
+- Telegram Remote.
+- Shortcuts endpoint.
+- Diagnostics export.
+- Lightweight Expression Preview.
 
-## Known Limits
+## What is included
 
-- OTA token is simple shared-secret protection for trusted LAN use, not signed firmware.
-- Calendar access depends on macOS EventKit permission.
-- Now Playing is best effort through AppleScript.
-- Setup AP timeout depends on the ESP32 main loop staying healthy.
+- SwiftUI macOS console app.
+- ESP32 Arduino firmware for SSD1309 128x64 OLED.
+- Node-RED flow generator and HTTP/MQTT bridge.
+- Hammerspoon bridge and Mac status script.
+- Local-first display scenes, bitmap text and diagnostics.
+- Release packaging and daily-use documentation.
 
-## OTA Notes
+## Known limits
 
-Read \`docs/OTA_UPDATE.md\` and \`docs/SECURITY_NOTES.md\` before uploading firmware.
+See \`docs/KNOWN_LIMITS.md\`.
+
+## Upgrade from rc2
+
+If you already run rc2, v7.0.0 is primarily the stable version, documentation and release-package finalization. Reinstall the app, deploy the runtime, and update ESP32 firmware through USB or OTA.
+
+## Verification
+
+\`\`\`sh
+cd macos/MacESP32Console
+swift build
+cd ../..
+./macos/MacESP32Console/script/build_and_run.sh --verify
+python3 nodered/make_flow_v6_lite.py
+~/bin/arduino-cli compile --fqbn esp32:esp32:esp32 esp32/bkb_desk_pet_v6_lite
+./tools/package_release.sh 7.0.0 --dry-run
+\`\`\`
 NOTES
 
 PACKAGE="$BUILD_ROOT/Mac-ESP32-Console-${VERSION_LABEL}"
@@ -179,7 +201,8 @@ cp "$ROOT/docs/DAILY_USE.md" "$PACKAGE/DAILY_USE.md"
 cp "$ROOT/docs/TROUBLESHOOTING.md" "$PACKAGE/TROUBLESHOOTING.md"
 cp "$ROOT/docs/RELEASE_CHECKLIST.md" "$PACKAGE/RELEASE_CHECKLIST.md"
 cp "$ROOT/docs/TELEGRAM.md" "$PACKAGE/TELEGRAM.md"
-cp "$ROOT/docs/OTA_UPDATE.md" "$ROOT/docs/SECURITY_NOTES.md" "$ROOT/docs/SHORTCUTS_INTEGRATION.md" "$PACKAGE/docs/"
+cp "$ROOT/docs/KNOWN_LIMITS.md" "$PACKAGE/KNOWN_LIMITS.md"
+cp "$ROOT/docs/OTA_UPDATE.md" "$ROOT/docs/SECURITY_NOTES.md" "$ROOT/docs/SHORTCUTS_INTEGRATION.md" "$ROOT/docs/KNOWN_LIMITS.md" "$PACKAGE/docs/"
 
 rm -f "$ZIP"
 (cd "$BUILD_ROOT" && ditto -c -k --sequesterRsrc --keepParent "$(basename "$PACKAGE")" "$ZIP")
