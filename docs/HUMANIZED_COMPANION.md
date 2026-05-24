@@ -37,7 +37,7 @@ Every decision carries a reason. The Home page and diagnostics export use this r
 
 ## Expression Behavior
 
-In `v7.1.0-alpha3`, the app computes and sends expression behavior from Mac context and orchestrator decisions:
+In `v7.1.0-alpha4`, the app computes and sends expression behavior from Mac context and orchestrator decisions. Alpha4 also isolates native expression face rendering from the legacy FaceEngine layer and explains Music/Now Playing skip reasons:
 
 - mood
 - energy

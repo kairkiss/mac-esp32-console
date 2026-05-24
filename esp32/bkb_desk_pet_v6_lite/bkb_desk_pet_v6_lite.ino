@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.1.0-alpha3";
+const char* FW_VERSION = "v7.1.0-alpha4";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
@@ -1388,6 +1388,13 @@ public:
     return active && !isCriticalAccessory();
   }
 
+  bool ownsFaceLayer(unsigned long now, const String& sceneName) const {
+    if (sceneName != "face" || !active) return false;
+    if (ttlMs > 0 && (long)(now - expiresAtMs) >= 0) return false;
+    if (String(networkReason()) != "ok" && !isCriticalAccessory()) return false;
+    return true;
+  }
+
   bool apply(JsonDocument& doc) {
     unsigned long now = millis();
     String signature = signatureFor(doc);
@@ -1478,8 +1485,8 @@ public:
   }
 
   void drawExpressionFace(DisplayEngine& display, Mood baseMood, unsigned long now, const String& sceneName) {
-    if (!display.screenOn || sceneName != "face" || !active) return;
-    if (String(networkReason()) != "ok" && !isCriticalAccessory()) return;
+    if (!display.screenOn || !ownsFaceLayer(now, sceneName)) return;
+    display.beginFaceFrame();
     U8G2& o = display.oled;
     o.setDrawColor(1);
     drawExpressionEyes(o, baseMood, now);
@@ -1487,7 +1494,7 @@ public:
     drawExpressionAccessory(o, now);
     drawExpressionMotion(o, now);
     drawTransition(o, now);
-    o.sendBuffer();
+    display.endFaceFrame();
   }
 
 private:
@@ -2047,8 +2054,11 @@ void loop() {
   bool sceneActive = display.screenOn && sceneEngine.render(display, now);
   if (display.screenOn && !sceneActive && now - lastFaceFrameMs >= Config::FACE_FRAME_MS) {
     lastFaceFrameMs = now;
-    faceEngine.draw(display);
-    expressionEngine.drawExpressionFace(display, faceEngine.mood, now, sceneEngine.sceneName());
+    if (expressionEngine.ownsFaceLayer(now, sceneEngine.sceneName())) {
+      expressionEngine.drawExpressionFace(display, faceEngine.mood, now, sceneEngine.sceneName());
+    } else {
+      faceEngine.draw(display);
+    }
   }
 
   if (mqttClient.connected() && now - lastLegacyOnlineMs >= Config::LEGACY_ONLINE_MS) {

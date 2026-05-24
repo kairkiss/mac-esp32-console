@@ -187,6 +187,7 @@ private struct CompanionHomePanel: View {
                             DeviceFact(title: "当前 App", value: store.macContext.app)
                             DeviceFact(title: "窗口", value: store.macContext.windowTitle.isEmpty ? "--" : store.macContext.windowTitle)
                             DeviceFact(title: "音乐", value: store.macContext.nowPlaying.map { "\($0.title) - \($0.artist)" } ?? "--")
+                            DeviceFact(title: "Music 行为", value: store.musicBehaviorExplanation())
                             DeviceFact(title: "日程", value: store.macContext.nextEvent.map { "\($0.title) \($0.time)" } ?? "--")
                             DeviceFact(title: "权限健康", value: store.macContext.ecosystemHealth.summary)
                         }
@@ -476,6 +477,7 @@ private struct DiagnosticsPanel: View {
                         DeviceFact(title: "当前 App", value: store.macContext.app)
                         DeviceFact(title: "窗口标题", value: store.macContext.windowTitle.isEmpty ? "--" : store.macContext.windowTitle)
                         DeviceFact(title: "Now Playing", value: store.macContext.nowPlaying.map { "\($0.title) - \($0.artist)" } ?? "--")
+                        DeviceFact(title: "Music 行为", value: store.musicBehaviorExplanation())
                         DeviceFact(title: "下一日程", value: store.macContext.nextEvent.map { "\($0.title) \($0.time)" } ?? "--")
                         DeviceFact(title: "权限状态", value: store.macContext.permissionWarning ?? store.macContext.nextEvent?.permissionWarning ?? "ok")
                         DeviceFact(title: "窗口标题", value: store.macContext.ecosystemHealth.windowTitle.label)
@@ -560,6 +562,7 @@ private struct DisplayAutomationPanel: View {
                         DeviceFact(title: "Suppressed", value: store.companionState.lastExpressionSuppressed)
                         DeviceFact(title: "Transition", value: store.companionState.lastExpressionTransition)
                         DeviceFact(title: "Priority", value: "\(store.companionState.lastExpressionPriority)")
+                        DeviceFact(title: "Music Explain", value: store.musicBehaviorExplanation())
                     }
                 }
             }

@@ -4,14 +4,14 @@
 
 `v7.0.0` had an Expression Preview: the Mac App calculated an expression and ESP32 showed small overlay hints.
 
-`v7.1.0-alpha3` deepens the Native Expression Engine. ESP32 stores a structured expression hint, draws first-stage native face components, and reports enough state for the App to explain expression behavior:
+`v7.1.0-alpha4` deepens the Native Expression Engine. ESP32 stores a structured expression hint, draws first-stage native face components, and reports enough state for the App to explain expression behavior:
 
 - eyes
 - mouth
 - accessory
 - motion
 
-The old FaceEngine and SceneEngine are still present. The new engine augments the face scene instead of replacing the whole firmware.
+The old FaceEngine and SceneEngine are still present. When an expression is active, ExpressionEngine owns the face layer for that frame so native eyes and mouth do not overlap the legacy FaceEngine drawing.
 
 ## ExpressionState
 
@@ -71,9 +71,19 @@ Expression only affects the face scene. It should not cover:
 - Chinese bitmap pages
 - console message pages
 
+## Rendering Isolation
+
+`v7.1.0-alpha4` changes expression rendering from overlay to face-layer ownership:
+
+- If expression is active and the current scene is `face`, ExpressionEngine clears the frame and draws the full native expression face.
+- The legacy FaceEngine is skipped for that frame, preventing overlapping eyes and mouth.
+- Accessories and motion are drawn inside the same clean frame.
+- If expression is inactive, expired or blocked by a non-ok network reason, the legacy FaceEngine draws normally.
+- Manual text, bitmap, OTA and critical scenes are not affected.
+
 ## Reconnect Cleanup
 
-`v7.1.0-alpha3` clears stale expression state during reconnect-sensitive transitions:
+`v7.1.0-alpha4` clears stale expression state during reconnect-sensitive transitions:
 
 - MQTT reconnect clears the current expression and reports `expression_reason = mqtt_reconnected`.
 - Wi-Fi disconnect, MQTT failure and Mac stale states clear normal expressions such as `code`, `music` and `moon`.
@@ -84,11 +94,12 @@ Expression only affects the face scene. It should not cover:
 
 ## Behavior System
 
-Alpha3 connects expression to Mac ecosystem context:
+Alpha4 keeps the alpha3 behavior link and adds clearer music decisions:
 
 - Developer front apps trigger `focus/code/breathe`.
 - Active Now Playing triggers `happy/music/bounce`.
-- Music apps that are open but not playing are skipped and explained in Timeline.
+- Apple Music / Spotify being open but not playing does not trigger Music expression.
+- Music skip/suppression reasons are shown in Timeline, logs and the Automation page.
 - Quiet hours prefer `sleepy/moon/slow_blink`.
 - Network, thermal and OTA expressions have higher priority than ordinary automation.
 
@@ -116,7 +127,7 @@ ESP32 reports:
 
 ## Known Limits
 
-- This is alpha and still uses the existing FaceEngine as the base layer.
+- This is alpha and still uses the existing FaceEngine when no native expression owns the face layer.
 - Some motion effects are intentionally minimal.
 - Expression is single-device and single-face-scene oriented.
 - Complex Chinese and long text remain Mac-rendered bitmap scenes.

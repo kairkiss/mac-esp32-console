@@ -144,9 +144,10 @@ struct CompanionOrchestrator {
                 let key = "\(playing.sourceApp)|\(playing.title)|\(playing.artist)"
                 if force || key != lastTrackKey {
                     output.append(.scene(.music, priority: 50, reason: "\(playing.sourceApp)：\(playing.title)", cooldown: policy.sameSongCooldownSec, quietSuppressible: true))
+                } else {
+                    lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: .music, title: "Music expression suppressed", detail: "same song cooldown：\(playing.title)", severity: .info))
                 }
-            } else if isMusicApp(context.app) {
-                let detail = "\(context.app) is open but no active playback was detected."
+            } else if let detail = musicSkipReason(context) {
                 lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: .music, title: "Music expression skipped", detail: detail, severity: .info))
             }
         }
@@ -170,6 +171,25 @@ struct CompanionOrchestrator {
     private func isMusicApp(_ app: String) -> Bool {
         let lower = app.lowercased()
         return lower.contains("music") || lower.contains("spotify")
+    }
+
+    private func musicSkipReason(_ context: MacContextSnapshot) -> String? {
+        if isMusicApp(context.app) {
+            return "\(context.app) is open but no active playback was detected."
+        }
+        if context.ecosystemHealth.appleMusic == .paused {
+            return "Apple Music is open but no active playback was detected."
+        }
+        if context.ecosystemHealth.spotify == .paused {
+            return "Spotify is open but no active playback was detected."
+        }
+        if context.ecosystemHealth.appleMusic == .permissionDenied || context.ecosystemHealth.spotify == .permissionDenied {
+            return "Music provider AppleScript permission denied."
+        }
+        if context.ecosystemHealth.appleMusic == .error || context.ecosystemHealth.spotify == .error {
+            return "Music provider was unreadable."
+        }
+        return nil
     }
 
     private func isMeeting(_ title: String) -> Bool {

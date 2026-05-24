@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.1.0-alpha3"
+    let appVersion = "v7.1.0-alpha4"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -730,6 +730,7 @@ final class ConsoleStore: ObservableObject {
         for event in companionOrchestrator.consumeSuppressionEvents() {
             latestSuppressionReason = event.detail
             companionState.lastExpressionSuppressed = "\(event.title)：\(event.detail)"
+            log(event.title, detail: event.detail, category: .companion, level: event.severity == .warning || event.severity == .error ? .warning : .info)
             companionTimeline.insert(event, at: 0)
         }
         companionTimeline = Array(companionTimeline.prefix(120))
@@ -869,6 +870,32 @@ final class ConsoleStore: ObservableObject {
         if otaStatus.securityLevel == "open_lan_alpha" || otaStatus.securityLevel == "not_checked" { return "建议在“设备与 OTA”里查询 OTA 状态并设置 OTA Token。" }
         if deviceStatus.configPortal == "true" { return "配置热点仍开启。确认配网完成后关闭 Setup AP。" }
         return "无需操作。保持 App、Node-RED、MQTT 和 ESP32 常驻即可。"
+    }
+
+    func musicBehaviorExplanation() -> String {
+        if let playing = macContext.nowPlaying, playing.isPlaying {
+            return "Now Playing：\(playing.sourceApp) 正在播放 \(playing.title)。若未切 Music，查看 Suppressed 原因。"
+        }
+        let app = macContext.app.lowercased()
+        if app.contains("music") {
+            return "Apple Music is open but no active playback was detected."
+        }
+        if app.contains("spotify") {
+            return "Spotify is open but no active playback was detected."
+        }
+        if macContext.ecosystemHealth.appleMusic == .paused {
+            return "Apple Music 已打开但未播放，不触发 Music expression。"
+        }
+        if macContext.ecosystemHealth.spotify == .paused {
+            return "Spotify 已打开但未播放，不触发 Music expression。"
+        }
+        if macContext.ecosystemHealth.appleMusic == .permissionDenied || macContext.ecosystemHealth.spotify == .permissionDenied {
+            return "音乐状态读取被 macOS 权限拒绝。"
+        }
+        if macContext.ecosystemHealth.appleMusic == .error || macContext.ecosystemHealth.spotify == .error {
+            return "音乐状态暂时不可读。"
+        }
+        return "当前没有 active playback，Music expression 不会自动触发。"
     }
 
     var isTelegramConfiguredSafely: Bool {
