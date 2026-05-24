@@ -160,6 +160,10 @@ private extension CompanionState {
             "last_decision_title": lastDecisionTitle,
             "last_decision_reason": lastDecisionReason,
             "last_error": lastError,
+            "last_expression_applied": lastExpressionApplied,
+            "last_expression_suppressed": lastExpressionSuppressed,
+            "last_expression_transition": lastExpressionTransition,
+            "last_expression_priority": lastExpressionPriority,
             "expression": expression.dictionary
         ]
     }
@@ -177,7 +181,8 @@ private extension ExpressionState {
             "motion": motion,
             "reason": reason,
             "ttl_ms": ttlMs,
-            "source": source
+            "source": source,
+            "priority": priority
         ]
     }
 }
@@ -197,7 +202,10 @@ private func expressionStateDictionary(companionState: CompanionState, deviceSta
             "ttl_ms": deviceStatus.expressionTtlMs,
             "ttl_remaining_ms": deviceStatus.expressionTtlRemainingMs,
             "source": deviceStatus.expressionSource,
-            "expired": deviceStatus.expressionExpired
+            "expired": deviceStatus.expressionExpired,
+            "priority": deviceStatus.expressionPriority,
+            "transition": deviceStatus.expressionTransition,
+            "last_clear_reason": deviceStatus.expressionLastClearReason
         ],
         "last_display_source": deviceStatus.lastDisplaySource,
         "last_command_source": deviceStatus.lastCommandSource

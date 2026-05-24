@@ -256,6 +256,7 @@ if (msg.req && routeIs("/bkb/console/device", "/mac-esp32/console/device")) {
   if (payload.motion) cmd.motion = String(payload.motion).substring(0, 32);
   if (payload.reason) cmd.reason = String(payload.reason).substring(0, 120);
   if (payload.ttl_ms !== undefined) cmd.ttl_ms = clamp(payload.ttl_ms, 5000, 1800000);
+  if (payload.priority !== undefined) cmd.priority = clamp(payload.priority, 0, 100);
   if (payload.source) cmd.source = String(payload.source).substring(0, 32);
   node.status({ fill: "green", shape: "dot", text: `device ${action}` });
   return [[mqtt("bkb/desk1/cmd/device", cmd, false)], null, httpJson({ ok: true })];

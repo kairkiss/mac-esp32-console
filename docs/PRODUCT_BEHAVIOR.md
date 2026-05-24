@@ -1,6 +1,6 @@
 # Product Behavior
 
-Mac-ESP32 Console rc1 behaves as a desktop robot rather than a raw engineering panel.
+Mac-ESP32 Console behaves as a desktop robot rather than a raw engineering panel. `v7.1.0-alpha3` adds Mac-context-driven expression behavior on top of the stable v7.0.0 product baseline.
 
 ## Priority
 
@@ -57,6 +57,17 @@ Manual display, Telegram commands and Shortcuts actions take precedence over ord
 - thermal alert cooldown: 300 seconds
 
 OTA, thermal alerts and network errors can still interrupt ordinary scenes, but they are also rate-limited to avoid constant flashing.
+
+## Expression Behavior
+
+Expression decisions follow the same product rules:
+
+- coding/focus expression is driven by developer foreground apps such as Codex, Terminal, Xcode, VS Code, Cursor and Arduino
+- music expression requires real Apple Music or Spotify playback, not only an open app
+- music-open-but-paused is recorded as skipped/suppressed, not an error
+- night expression is quiet and slow
+- network, thermal and OTA expressions beat ordinary coding/music/night expressions
+- manual text and bitmap scenes remain in control while visible
 
 ## Setup AP
 

@@ -555,6 +555,12 @@ private struct DisplayAutomationPanel: View {
                     Text("Quiet Hours：23:30 - 08:00。夜间会抑制普通 coding/music 刷屏，但允许 OTA、网络异常、过热和手动动作。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 10)], spacing: 10) {
+                        DeviceFact(title: "Applied", value: store.companionState.lastExpressionApplied)
+                        DeviceFact(title: "Suppressed", value: store.companionState.lastExpressionSuppressed)
+                        DeviceFact(title: "Transition", value: store.companionState.lastExpressionTransition)
+                        DeviceFact(title: "Priority", value: "\(store.companionState.lastExpressionPriority)")
+                    }
                 }
             }
 
@@ -1520,6 +1526,9 @@ private struct DeviceStatusPanel: View {
                     DeviceFact(title: "Expr Accessory", value: store.deviceStatus.expressionAccessory)
                     DeviceFact(title: "Expr Motion", value: store.deviceStatus.expressionMotion)
                     DeviceFact(title: "Expr Source", value: store.deviceStatus.expressionSource)
+                    DeviceFact(title: "Expr Priority", value: store.deviceStatus.expressionPriority)
+                    DeviceFact(title: "Expr Transition", value: store.deviceStatus.expressionTransition)
+                    DeviceFact(title: "Last Clear", value: store.deviceStatus.expressionLastClearReason)
                     DeviceFact(title: "Expr Age", value: store.deviceStatus.expressionAgeMs)
                     DeviceFact(title: "Expr TTL", value: store.deviceStatus.expressionTtlMs)
                     DeviceFact(title: "Expr Left", value: store.deviceStatus.expressionTtlRemainingMs)

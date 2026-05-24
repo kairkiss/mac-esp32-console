@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.1.0-alpha2"
+    let appVersion = "v7.1.0-alpha3"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -451,6 +451,9 @@ final class ConsoleStore: ObservableObject {
         - Motion: \(deviceStatus.expressionMotion)
         - Reason: \(deviceStatus.expressionReason)
         - Source: \(deviceStatus.expressionSource)
+        - Priority: \(deviceStatus.expressionPriority)
+        - Transition: \(deviceStatus.expressionTransition)
+        - Last Clear: \(deviceStatus.expressionLastClearReason)
         - Age: \(deviceStatus.expressionAgeMs) ms
         - TTL Remaining: \(deviceStatus.expressionTtlRemainingMs) ms
         - Expired: \(deviceStatus.expressionExpired)
@@ -527,7 +530,8 @@ final class ConsoleStore: ObservableObject {
         accessory: String,
         motion: String,
         reason: String,
-        ttlMs: Int = 60_000
+        ttlMs: Int = 60_000,
+        priority: Int = 80
     ) async {
         do {
             try await NodeRedClient(baseURL: nodeRedURL).sendExpressionHint(
@@ -540,6 +544,7 @@ final class ConsoleStore: ObservableObject {
                 motion: motion,
                 reason: reason,
                 ttlMs: ttlMs,
+                priority: priority,
                 source: "manual_test"
             )
             log("Expression hint sent", detail: "\(title): \(mood)/\(accessory)/\(motion)", category: .device, level: .success)
@@ -724,6 +729,7 @@ final class ConsoleStore: ObservableObject {
     private func applyCompanionDecision(_ decision: CompanionDecision, source: CompanionEventSource) async {
         for event in companionOrchestrator.consumeSuppressionEvents() {
             latestSuppressionReason = event.detail
+            companionState.lastExpressionSuppressed = "\(event.title)：\(event.detail)"
             companionTimeline.insert(event, at: 0)
         }
         companionTimeline = Array(companionTimeline.prefix(120))
@@ -734,6 +740,7 @@ final class ConsoleStore: ObservableObject {
                 return
             }
             updateCompanionState(mode: mode, reason: reason)
+            recordExpressionApplied(mode: mode, reason: reason, source: source)
             try? await NodeRedClient(baseURL: nodeRedURL).sendModeHint(mode: mode, expression: companionState.expression, source: source.rawValue)
             await sendScenePreset(preset, source: source.rawValue, reason: reason)
         case .showWidget(let widget, let reason, let mode):
@@ -742,6 +749,7 @@ final class ConsoleStore: ObservableObject {
                 return
             }
             updateCompanionState(mode: mode, reason: reason)
+            recordExpressionApplied(mode: mode, reason: reason, source: source)
             try? await NodeRedClient(baseURL: nodeRedURL).sendModeHint(mode: mode, expression: companionState.expression, source: source.rawValue)
             let image = renderCompanionWidget(widget)
             bitmap = image
@@ -750,6 +758,7 @@ final class ConsoleStore: ObservableObject {
             recordTimeline(source: source, kind: .automationDecision, mode: mode, title: mode.title, detail: reason, severity: mode == .thermalAlert ? .warning : .success)
         case .setMood(_, let reason, let mode):
             updateCompanionState(mode: mode, reason: reason)
+            recordExpressionApplied(mode: mode, reason: reason, source: source)
             recordTimeline(source: source, kind: .automationDecision, mode: mode, title: "情绪更新", detail: reason, severity: .info)
         case .wakeScreen(let reason, let mode):
             updateCompanionState(mode: mode, reason: reason)
@@ -783,9 +792,12 @@ final class ConsoleStore: ObservableObject {
 
     private func updateCompanionState(mode: CompanionMode, reason: String) {
         companionState.mode = mode
+        let previous = companionState.expression
         companionState.expression = ExpressionState.from(mode: mode, performance: performance, device: deviceStatus, reason: reason)
         companionState.lastDecisionTitle = mode.title
         companionState.lastDecisionReason = reason
+        companionState.lastExpressionPriority = companionState.expression.priority
+        companionState.lastExpressionTransition = "\(previous.mood)/\(previous.accessory) -> \(companionState.expression.mood)/\(companionState.expression.accessory)"
         if deviceStatus.networkReason != "ok", deviceStatus.networkReason != "--" {
             companionState.lastError = CompanionCopy.network(deviceStatus.networkReason)
         } else if companionState.lastError.contains("MQTT") ||
@@ -794,6 +806,14 @@ final class ConsoleStore: ObservableObject {
                     companionState.lastError.contains("网络") {
             companionState.lastError = ""
         }
+    }
+
+    private func recordExpressionApplied(mode: CompanionMode, reason: String, source: CompanionEventSource) {
+        let expression = companionState.expression
+        companionState.lastExpressionApplied = "\(expression.mood)/\(expression.accessory)/\(expression.motion)"
+        companionState.lastExpressionPriority = expression.priority
+        log("Expression applied", detail: "\(expression.mood) \(expression.accessory) \(expression.motion) / \(reason)", category: .companion, level: .success)
+        recordTimeline(source: source, kind: .automationDecision, mode: mode, title: "Expression applied", detail: "\(expression.mood)/\(expression.accessory)/\(expression.motion)：\(reason)", severity: mode == .thermalAlert || mode == .networkError ? .warning : .info)
     }
 
     func recordTimeline(source: CompanionEventSource, kind: CompanionEventKind = .automationDecision, mode: CompanionMode?, title: String, detail: String, severity: CompanionSeverity) {

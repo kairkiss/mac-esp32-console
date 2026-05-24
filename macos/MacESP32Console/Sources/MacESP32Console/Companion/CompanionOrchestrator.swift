@@ -29,6 +29,10 @@ struct CompanionState: Codable {
     var lastDecisionTitle = "待机"
     var lastDecisionReason = "normal"
     var lastError = ""
+    var lastExpressionApplied = "none"
+    var lastExpressionSuppressed = "none"
+    var lastExpressionTransition = "none"
+    var lastExpressionPriority = 0
 }
 
 struct CompanionOrchestrator {
@@ -101,7 +105,7 @@ struct CompanionOrchestrator {
         return lastSuppressionEvents
     }
 
-    private func candidateDecisions(
+    private mutating func candidateDecisions(
         performance: MacPerformanceSnapshot,
         context: MacContextSnapshot,
         device: DeviceStatusSnapshot,
@@ -131,14 +135,19 @@ struct CompanionOrchestrator {
             }
         }
         if policy.enabledRules.contains("coding"), isDeveloperApp(context.app) {
-            if !context.windowTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                output.append(.widget(.focusTimer, mode: .coding, priority: 55, reason: "前台 App 是 \(context.app) / \(context.windowTitle)", cooldown: policy.sameWindowCooldownSec, quietSuppressible: true))
-            }
+            let title = context.windowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            let reason = title.isEmpty ? "前台 App 是 \(context.app)" : "前台 App 是 \(context.app) / \(title)"
+            output.append(.widget(.focusTimer, mode: .coding, priority: 55, reason: reason, cooldown: policy.sameWindowCooldownSec, quietSuppressible: true))
         }
-        if policy.enabledRules.contains("music"), let playing = context.nowPlaying, playing.isPlaying {
-            let key = "\(playing.sourceApp)|\(playing.title)|\(playing.artist)"
-            if force || key != lastTrackKey {
-                output.append(.scene(.music, priority: 50, reason: "\(playing.sourceApp)：\(playing.title)", cooldown: policy.sameSongCooldownSec, quietSuppressible: true))
+        if policy.enabledRules.contains("music") {
+            if let playing = context.nowPlaying, playing.isPlaying {
+                let key = "\(playing.sourceApp)|\(playing.title)|\(playing.artist)"
+                if force || key != lastTrackKey {
+                    output.append(.scene(.music, priority: 50, reason: "\(playing.sourceApp)：\(playing.title)", cooldown: policy.sameSongCooldownSec, quietSuppressible: true))
+                }
+            } else if isMusicApp(context.app) {
+                let detail = "\(context.app) is open but no active playback was detected."
+                lastSuppressionEvents.append(.init(source: .automation, kind: .automationSuppressed, mode: .music, title: "Music expression skipped", detail: detail, severity: .info))
             }
         }
         if policy.enabledRules.contains("night"), isQuietHours(now, policy: policy), performance.idleS < 60, device.screenOn == "true" {
@@ -156,6 +165,11 @@ struct CompanionOrchestrator {
     private func isDeveloperApp(_ app: String) -> Bool {
         let lower = app.lowercased()
         return ["terminal", "xcode", "visual studio code", "code", "cursor", "arduino", "codex", "claude"].contains { lower.contains($0) }
+    }
+
+    private func isMusicApp(_ app: String) -> Bool {
+        let lower = app.lowercased()
+        return lower.contains("music") || lower.contains("spotify")
     }
 
     private func isMeeting(_ title: String) -> Bool {

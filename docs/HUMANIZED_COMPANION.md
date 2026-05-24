@@ -35,9 +35,9 @@ Every decision carries a reason. The Home page and diagnostics export use this r
 - ota: firmware update
 - networkError: Wi-Fi/MQTT/Mac heartbeat problem
 
-## ExpressionState
+## Expression Behavior
 
-The app computes:
+In `v7.1.0-alpha3`, the app computes and sends expression behavior from Mac context and orchestrator decisions:
 
 - mood
 - energy
@@ -47,19 +47,22 @@ The app computes:
 - accessory
 - motion
 - reason
+- ttl
+- source
+- priority
 
-In rc1, the app sends lightweight expression hints to ESP32 and adds product release-candidate guidance:
+Typical mappings:
 
-- mode
-- mood
-- energy
-- attention
-- stress
-- accessory
-- motion
-- reason
+- developer app -> `focus / code / breathe`
+- active Now Playing -> `happy / music / bounce`
+- quiet hours -> `sleepy / moon / slow_blink`
+- network problem -> `confused / wifi / alert`
+- thermal alert -> `hot / heat / alert`
+- OTA -> `thinking / ota / progress`
 
-The firmware stores and reports these fields through `pet/state` and `pet/telemetry`. It maps a small subset into existing display behavior, but full native ExpressionState rendering is still future work.
+If Music or Spotify is open but no active playback is detected, the app skips the music expression and records a timeline reason instead of pretending music is playing.
+
+ESP32 stores and reports these fields through `pet/state` and `pet/telemetry`, including expression TTL, priority, transition and last clear reason.
 
 ## Daily Stabilization
 
@@ -88,9 +91,9 @@ The companion timeline records:
 
 This avoids mystery automation: the app can show why the OLED changed.
 
-## Expression Preview
+## Expression Engine Alpha
 
-v7.0.0 keeps the native ESP32 FaceEngine intact and adds only small expression overlays driven by App expression hints:
+v7.1 keeps the existing FaceEngine intact and adds native expression layers driven by App expression hints:
 
 - `music` shows a small music hint.
 - `code` shows a cursor/code hint.
@@ -107,4 +110,4 @@ Motion hints remain conservative:
 - `alert` draws a light warning frame.
 - `progress` draws a small progress line.
 
-This is still an Expression Engine preview. Full native expression rendering is planned for a later version.
+This is still an alpha Expression Engine. It is designed to be explainable and stable before becoming a fuller personality system.

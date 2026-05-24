@@ -253,6 +253,9 @@ struct DeviceStatusSnapshot {
     var expressionTtlRemainingMs: String { petState["expression_ttl_remaining_ms"] ?? "--" }
     var expressionSource: String { petState["expression_source"] ?? "--" }
     var expressionExpired: String { petState["expression_expired"] ?? "--" }
+    var expressionPriority: String { petState["expression_priority"] ?? petState["priority"] ?? "--" }
+    var expressionTransition: String { petState["expression_transition"] ?? "--" }
+    var expressionLastClearReason: String { petState["expression_last_clear_reason"] ?? "--" }
     var displaySource: String { petState["display_source"] ?? "--" }
     var lastDisplaySource: String { petState["last_display_source"] ?? displaySource }
     var lastCommandSource: String { petState["last_command_source"] ?? "--" }
@@ -411,10 +414,11 @@ struct DeviceCommand: Encodable {
     var motion: String? = nil
     var reason: String? = nil
     var ttlMs: Int? = nil
+    var priority: Int? = nil
     var source: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case v, action, mode, mood, energy, attention, stress, accessory, motion, reason, source
+        case v, action, mode, mood, energy, attention, stress, accessory, motion, reason, priority, source
         case timeoutMs = "timeout_ms"
         case ttlMs = "ttl_ms"
     }

@@ -4,7 +4,7 @@
 
 `v7.0.0` had an Expression Preview: the Mac App calculated an expression and ESP32 showed small overlay hints.
 
-`v7.1.0-alpha2` starts the Native Expression Engine. ESP32 now stores a structured expression hint and draws first-stage native face components:
+`v7.1.0-alpha3` deepens the Native Expression Engine. ESP32 stores a structured expression hint, draws first-stage native face components, and reports enough state for the App to explain expression behavior:
 
 - eyes
 - mouth
@@ -30,6 +30,7 @@ The App sends an expression hint through the existing device command path:
   "motion": "breathe",
   "reason": "front_app Terminal",
   "ttl_ms": 180000,
+  "priority": 45,
   "source": "automation"
 }
 ```
@@ -72,7 +73,7 @@ Expression only affects the face scene. It should not cover:
 
 ## Reconnect Cleanup
 
-`v7.1.0-alpha2` clears stale expression state during reconnect-sensitive transitions:
+`v7.1.0-alpha3` clears stale expression state during reconnect-sensitive transitions:
 
 - MQTT reconnect clears the current expression and reports `expression_reason = mqtt_reconnected`.
 - Wi-Fi disconnect, MQTT failure and Mac stale states clear normal expressions such as `code`, `music` and `moon`.
@@ -80,6 +81,18 @@ Expression only affects the face scene. It should not cover:
 - Command topics are published with `retain=false`; retained command replay is not used for expression hints.
 - If the same expression hint arrives twice within 2 seconds, ESP32 ignores the duplicate.
 - When TTL expires, accessory and motion return to `none`, and the next face frame is a clean base face.
+
+## Behavior System
+
+Alpha3 connects expression to Mac ecosystem context:
+
+- Developer front apps trigger `focus/code/breathe`.
+- Active Now Playing triggers `happy/music/bounce`.
+- Music apps that are open but not playing are skipped and explained in Timeline.
+- Quiet hours prefer `sleepy/moon/slow_blink`.
+- Network, thermal and OTA expressions have higher priority than ordinary automation.
+
+The App tracks last applied expression, last suppressed expression, last transition and priority. ESP32 reports `expression_priority`, `expression_transition` and `expression_last_clear_reason`.
 
 ## Telemetry
 
@@ -97,6 +110,9 @@ ESP32 reports:
 - `expression_ttl_ms`
 - `expression_ttl_remaining_ms`
 - `expression_expired`
+- `expression_priority`
+- `expression_transition`
+- `expression_last_clear_reason`
 
 ## Known Limits
 

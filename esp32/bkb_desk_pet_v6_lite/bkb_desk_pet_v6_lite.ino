@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.1.0-alpha2";
+const char* FW_VERSION = "v7.1.0-alpha3";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
@@ -1347,11 +1347,15 @@ public:
   int energy = -1;
   int attention = -1;
   int stress = -1;
+  int priority = 0;
   unsigned long updatedAtMs = 0;
   unsigned long ttlMs = 0;
   unsigned long expiresAtMs = 0;
   unsigned long lastAppliedMs = 0;
+  unsigned long transitionUntilMs = 0;
   String lastAppliedSignature = "";
+  String transition = "none";
+  String lastClearReason = "";
   bool active = false;
   bool expired = false;
 
@@ -1372,7 +1376,8 @@ public:
     String nextMotion = String(doc["motion"] | "");
     String nextReason = String(doc["reason"] | "");
     String nextSource = String(doc["source"] | "companion");
-    return nextMode + "|" + nextMood + "|" + nextAccessory + "|" + nextMotion + "|" + nextReason + "|" + nextSource;
+    int nextPriority = doc["priority"] | 0;
+    return nextMode + "|" + nextMood + "|" + nextAccessory + "|" + nextMotion + "|" + nextReason + "|" + nextSource + "|" + String(nextPriority);
   }
 
   bool isCriticalAccessory() const {
@@ -1389,6 +1394,7 @@ public:
     if (signature == lastAppliedSignature && now - lastAppliedMs < 2000UL) {
       return false;
     }
+    String previous = (active ? mood : String("none")) + "/" + (active ? accessory : String("none"));
     mode = String(doc["mode"] | "normal");
     mood = String(doc["mood"] | mode.c_str());
     energy = doc["energy"] | energy;
@@ -1398,12 +1404,15 @@ public:
     motion = String(doc["motion"] | "");
     reason = String(doc["reason"] | "");
     source = String(doc["source"] | "companion");
+    priority = constrain((int)(doc["priority"] | priority), 0, 100);
     unsigned long requestedTtl = (unsigned long)(doc["ttl_ms"] | 0);
     ttlMs = requestedTtl > 0 ? constrain(requestedTtl, 5000UL, 30UL * 60UL * 1000UL) : defaultTtlFor(mode, accessory, source);
     updatedAtMs = now;
     expiresAtMs = updatedAtMs + ttlMs;
     lastAppliedMs = now;
     lastAppliedSignature = signature;
+    transition = previous + " -> " + mood + "/" + accessory;
+    transitionUntilMs = now + 650UL;
     active = true;
     expired = false;
     return true;
@@ -1419,9 +1428,13 @@ public:
     energy = -1;
     attention = -1;
     stress = -1;
+    priority = 0;
     ttlMs = 0;
     expiresAtMs = 0;
     updatedAtMs = millis();
+    transition = "cleared";
+    transitionUntilMs = 0;
+    lastClearReason = why;
     active = false;
     expired = (why == "expired");
   }
@@ -1459,6 +1472,9 @@ public:
     doc["expression_ttl_ms"] = active ? ttlMs : 0;
     doc["expression_ttl_remaining_ms"] = remainingMs(now);
     doc["expression_expired"] = expired;
+    doc["expression_priority"] = active ? priority : 0;
+    doc["expression_transition"] = transition;
+    doc["expression_last_clear_reason"] = lastClearReason;
   }
 
   void drawExpressionFace(DisplayEngine& display, Mood baseMood, unsigned long now, const String& sceneName) {
@@ -1470,6 +1486,7 @@ public:
     drawExpressionMouth(o, baseMood, now);
     drawExpressionAccessory(o, now);
     drawExpressionMotion(o, now);
+    drawTransition(o, now);
     o.sendBuffer();
   }
 
@@ -1599,6 +1616,14 @@ private:
       o.drawHLine(55, 59, w);
     } else if (motion == "bounce") {
       o.drawHLine(45, 60 + ((now / 180) % 2), 38);
+    }
+  }
+
+  void drawTransition(U8G2& o, unsigned long now) {
+    if (transitionUntilMs == 0 || (long)(now - transitionUntilMs) >= 0) return;
+    if ((now / 120) % 2) {
+      o.drawHLine(26, 24, 76);
+      o.drawHLine(30, 40, 68);
     }
   }
 };

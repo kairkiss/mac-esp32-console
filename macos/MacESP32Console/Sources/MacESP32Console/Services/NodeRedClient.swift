@@ -101,6 +101,7 @@ struct NodeRedClient {
             motion: expression.motion,
             reason: expression.reason,
             ttlMs: expression.ttlMs,
+            priority: expression.priority,
             source: source
         ), to: url)
     }
@@ -115,6 +116,7 @@ struct NodeRedClient {
         motion: String,
         reason: String,
         ttlMs: Int,
+        priority: Int = 80,
         source: String
     ) async throws {
         let root = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -131,6 +133,7 @@ struct NodeRedClient {
             motion: motion,
             reason: reason,
             ttlMs: ttlMs,
+            priority: priority,
             source: source
         ), to: url)
     }
