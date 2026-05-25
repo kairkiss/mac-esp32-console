@@ -4,7 +4,7 @@
 
 `v7.0.0` had an Expression Preview: the Mac App calculated an expression and ESP32 showed small overlay hints.
 
-`v7.1.0-alpha4` deepens the Native Expression Engine. ESP32 stores a structured expression hint, draws first-stage native face components, and reports enough state for the App to explain expression behavior:
+`v7.1.0-alpha5` deepens the Native Expression Engine personality layer. ESP32 stores a structured expression hint, draws first-stage native face components, and reports enough state for the App to explain expression behavior:
 
 - eyes
 - mouth
@@ -41,12 +41,14 @@ No new MQTT topic is required for alpha1.
 
 | Mode | Mood | Accessory | Motion | OLED effect |
 | --- | --- | --- | --- | --- |
-| coding | focus | code | breathe | focused eyes, cursor/code hint, breathing line |
-| music | happy | music | bounce | happy face, notes, slight bounce |
-| night | sleepy | moon | slow_blink | sleepy eyes, moon, slow blink |
-| networkError | confused | wifi | alert | confused face, Wi-Fi warning, frame flash |
-| thermalAlert | hot | heat | alert | stressed hot face, sweat/heat, warning frame |
+| coding | focus | code | breathe | focused eyes, cursor/code hint, small gaze drift, breathing line |
+| music | happy | music | bounce | happy face, notes, gentle bounce |
+| night | sleepy | moon | slow_blink | sleepy eyes, moon, slow blink, quiet footer |
+| networkError | confused | wifi | alert | confused face, Wi-Fi/MQTT/Mac hint, stable corner alert |
+| thermalAlert | hot | heat | alert | stressed hot face, sweat/heat, low-frequency warning cue |
 | ota | thinking | ota | progress | thinking face, update progress cue |
+| calendar | focus | calendar | slow_blink | quiet calendar card personality |
+| normal | happy | none | breathe | idle calm face with blink/breathe/look-around |
 
 ## TTL and Expiry
 
@@ -73,7 +75,7 @@ Expression only affects the face scene. It should not cover:
 
 ## Rendering Isolation
 
-`v7.1.0-alpha4` changes expression rendering from overlay to face-layer ownership:
+`v7.1.0-alpha5` changes expression rendering from overlay to face-layer ownership:
 
 - If expression is active and the current scene is `face`, ExpressionEngine clears the frame and draws the full native expression face.
 - The legacy FaceEngine is skipped for that frame, preventing overlapping eyes and mouth.
@@ -83,7 +85,7 @@ Expression only affects the face scene. It should not cover:
 
 ## Reconnect Cleanup
 
-`v7.1.0-alpha4` clears stale expression state during reconnect-sensitive transitions:
+`v7.1.0-alpha5` clears stale expression state during reconnect-sensitive transitions:
 
 - MQTT reconnect clears the current expression and reports `expression_reason = mqtt_reconnected`.
 - Wi-Fi disconnect, MQTT failure and Mac stale states clear normal expressions such as `code`, `music` and `moon`.
@@ -94,7 +96,7 @@ Expression only affects the face scene. It should not cover:
 
 ## Behavior System
 
-Alpha4 keeps the alpha3 behavior link and adds clearer music decisions:
+Alpha5 keeps the alpha4 behavior link and adds more distinct personality:
 
 - Developer front apps trigger `focus/code/breathe`.
 - Active Now Playing triggers `happy/music/bounce`.
@@ -102,6 +104,7 @@ Alpha4 keeps the alpha3 behavior link and adds clearer music decisions:
 - Music skip/suppression reasons are shown in Timeline, logs and the Automation page.
 - Quiet hours prefer `sleepy/moon/slow_blink`.
 - Network, thermal and OTA expressions have higher priority than ordinary automation.
+- Idle-calm and calendar-quiet test presets are available for hardware observation without changing the daily automation flow.
 
 The App tracks last applied expression, last suppressed expression, last transition and priority. ESP32 reports `expression_priority`, `expression_transition` and `expression_last_clear_reason`.
 

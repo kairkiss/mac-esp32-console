@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.1.0-alpha4";
+const char* FW_VERSION = "v7.1.0-alpha5";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
@@ -1482,6 +1482,7 @@ public:
     doc["expression_priority"] = active ? priority : 0;
     doc["expression_transition"] = transition;
     doc["expression_last_clear_reason"] = lastClearReason;
+    doc["expression_personality"] = active ? personalityLabel() : "base_face";
   }
 
   void drawExpressionFace(DisplayEngine& display, Mood baseMood, unsigned long now, const String& sceneName) {
@@ -1503,8 +1504,13 @@ private:
   }
 
   int bob(unsigned long now, int amplitude = 2, unsigned long rate = 260) const {
-    if (motion == "bounce") return ((now / rate) % 2) ? -amplitude : amplitude;
-    if (motion == "breathe") return ((now / 650) % 2) ? 1 : 0;
+    if (motion == "bounce") {
+      int phase = (now / 360) % 4;
+      if (phase == 1) return -1;
+      if (phase == 3) return 1;
+      return 0;
+    }
+    if (motion == "breathe") return ((now / 900) % 2) ? 1 : 0;
     return 0;
   }
 
@@ -1516,10 +1522,11 @@ private:
       return;
     }
     if (accessory == "code" || isMood("focus")) {
+      int gaze = ((now / 1800) % 3) - 1;
       o.drawFrame(30, y - 8, 28, 13);
       o.drawFrame(70, y - 8, 28, 13);
-      o.drawBox(42, y - 3, 5, 5);
-      o.drawBox(82, y - 3, 5, 5);
+      o.drawBox(42 + gaze, y - 3, 5, 5);
+      o.drawBox(82 + gaze, y - 3, 5, 5);
       o.drawHLine(33, y - 11, 22);
       o.drawHLine(73, y - 11, 22);
     } else if (accessory == "music" || isMood("happy")) {
@@ -1547,6 +1554,12 @@ private:
       o.drawDisc(43, y - 2, 2);
       o.drawDisc(83, y - 2, 2);
       o.drawStr(99, 16, "...");
+    } else {
+      int drift = ((now / 2200) % 5 == 0) ? -1 : (((now / 2200) % 5 == 3) ? 1 : 0);
+      o.drawRFrame(31, y - 9, 27, 16, 5);
+      o.drawRFrame(70, y - 9, 27, 16, 5);
+      o.drawDisc(43 + drift, y - 1, 2);
+      o.drawDisc(82 + drift, y - 1, 2);
     }
   }
 
@@ -1575,7 +1588,7 @@ private:
   void drawExpressionAccessory(U8G2& o, unsigned long now) {
     o.setFont(u8g2_font_5x8_tr);
     if (accessory == "music") {
-      int b = (motion == "bounce") ? ((now / 180) % 3) : 0;
+      int b = (motion == "bounce") ? (((now / 360) % 4 == 1) ? -1 : (((now / 360) % 4 == 3) ? 1 : 0)) : 0;
       o.drawLine(10, 5 - b, 10, 15 - b);
       o.drawLine(10, 5 - b, 18, 7 - b);
       o.drawDisc(8, 16 - b, 2);
@@ -1585,20 +1598,27 @@ private:
     } else if (accessory == "code") {
       int blink = (now / 450) % 2;
       o.drawStr(4, 61, blink ? ">_" : ">");
+      o.drawStr(100, 61, "{}");
+      if (blink) o.drawVLine(24, 54, 7);
     } else if (accessory == "wifi" || accessory == "network") {
-      bool on = (now / 350) % 2;
-      if (on) {
-        o.drawCircle(115, 12, 3);
-        o.drawCircle(115, 12, 6);
-        o.drawLine(109, 18, 121, 6);
-      }
+      o.drawCircle(115, 12, 3);
+      o.drawCircle(115, 12, 6);
+      o.drawLine(109, 18, 121, 6);
+      if (reason.indexOf("mqtt") >= 0 || reason.indexOf("MQTT") >= 0) o.drawStr(4, 9, "MQTT");
+      else if (reason.indexOf("Mac") >= 0 || reason.indexOf("mac") >= 0) o.drawStr(4, 9, "MAC");
+      else o.drawStr(4, 9, "WIFI");
     } else if (accessory == "moon") {
       o.drawDisc(112, 12, 7);
       o.setDrawColor(0);
       o.drawDisc(116, 9, 7);
       o.setDrawColor(1);
+      o.drawStr(5, 9, "night");
+    } else if (accessory == "calendar") {
+      o.drawFrame(108, 5, 15, 14);
+      o.drawHLine(108, 9, 15);
+      o.drawStr(4, 9, "next");
     } else if (accessory == "heat") {
-      int wave = (now / 180) % 4;
+      int wave = (now / 420) % 3;
       o.drawLine(8, 10 + wave, 11, 5);
       o.drawLine(11, 5, 14, 10 + wave);
       o.drawLine(118, 11 - wave, 121, 5);
@@ -1614,15 +1634,27 @@ private:
 
   void drawExpressionMotion(U8G2& o, unsigned long now) {
     if (motion == "alert") {
-      if ((now / 300) % 2) o.drawFrame(0, 0, 128, 64);
+      if ((now / 850) % 2) {
+        o.drawHLine(0, 0, 18);
+        o.drawVLine(0, 0, 12);
+        o.drawHLine(110, 0, 18);
+        o.drawVLine(127, 0, 12);
+        o.drawHLine(0, 63, 18);
+        o.drawVLine(0, 52, 12);
+        o.drawHLine(110, 63, 18);
+        o.drawVLine(127, 52, 12);
+      }
     } else if (motion == "progress") {
       int w = (now / 120) % 128;
       o.drawHLine(0, 63, w);
     } else if (motion == "breathe") {
-      int w = 18 + ((now / 650) % 2) * 4;
+      int w = 18 + ((now / 900) % 2) * 4;
       o.drawHLine(55, 59, w);
+      o.drawPixel(50 + ((now / 1800) % 4), 59);
     } else if (motion == "bounce") {
-      o.drawHLine(45, 60 + ((now / 180) % 2), 38);
+      o.drawHLine(45, 60 + ((now / 360) % 2), 38);
+    } else if (motion == "slow_blink") {
+      o.drawHLine(53, 60, 22);
     }
   }
 
@@ -1632,6 +1664,17 @@ private:
       o.drawHLine(26, 24, 76);
       o.drawHLine(30, 40, 68);
     }
+  }
+
+  const char* personalityLabel() const {
+    if (accessory == "code") return "coding_focus";
+    if (accessory == "music") return "music_calm";
+    if (accessory == "moon") return "night_sleepy";
+    if (accessory == "wifi" || accessory == "network") return "network_alert";
+    if (accessory == "heat") return "thermal_watch";
+    if (accessory == "ota") return "ota_thinking";
+    if (accessory == "calendar") return "calendar_quiet";
+    return "idle_calm";
   }
 };
 

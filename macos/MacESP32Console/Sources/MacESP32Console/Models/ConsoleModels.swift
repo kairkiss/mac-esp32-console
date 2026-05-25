@@ -256,6 +256,8 @@ struct DeviceStatusSnapshot {
     var expressionPriority: String { petState["expression_priority"] ?? petState["priority"] ?? "--" }
     var expressionTransition: String { petState["expression_transition"] ?? "--" }
     var expressionLastClearReason: String { petState["expression_last_clear_reason"] ?? "--" }
+    var expressionPersonality: String { petState["expression_personality"] ?? "--" }
+    var expressionTtlRemainingLabel: String { Self.formatMs(expressionTtlRemainingMs) }
     var displaySource: String { petState["display_source"] ?? "--" }
     var lastDisplaySource: String { petState["last_display_source"] ?? displaySource }
     var lastCommandSource: String { petState["last_command_source"] ?? "--" }

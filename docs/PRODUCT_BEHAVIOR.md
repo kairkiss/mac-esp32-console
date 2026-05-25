@@ -1,6 +1,6 @@
 # Product Behavior
 
-Mac-ESP32 Console behaves as a desktop robot rather than a raw engineering panel. `v7.1.0-alpha4` fixes native expression face-layer overlap and improves music behavior explainability on top of the stable v7.0.0 product baseline.
+Mac-ESP32 Console behaves as a desktop robot rather than a raw engineering panel. `v7.1.0-alpha5` polishes Native Expression Engine personality on top of the stable v7.0.0 product baseline.
 
 ## Priority
 
@@ -63,10 +63,13 @@ OTA, thermal alerts and network errors can still interrupt ordinary scenes, but 
 Expression decisions follow the same product rules:
 
 - coding/focus expression is driven by developer foreground apps such as Codex, Terminal, Xcode, VS Code, Cursor and Arduino
+- coding/focus uses focused eyes, cursor-like code hints and low-distraction breathing
 - music expression requires real Apple Music or Spotify playback, not only an open app
+- music uses gentle notes and a small bounce; it should not feel noisy
 - music-open-but-paused is recorded as skipped/suppressed, not an error
 - if Music is playing but the expression is not applied, the App records whether it was blocked by cooldown, manual override, quiet hours or a higher-priority state
-- night expression is quiet and slow
+- night expression is quiet, sleepy and slow-blinking
+- idle-calm expression is subtle blink/breathe/look-around and remains opt-in/test-level for alpha5
 - network, thermal and OTA expressions beat ordinary coding/music/night expressions
 - manual text and bitmap scenes remain in control while visible
 

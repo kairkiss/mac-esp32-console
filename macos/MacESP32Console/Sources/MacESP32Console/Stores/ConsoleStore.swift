@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.1.0-alpha4"
+    let appVersion = "v7.1.0-alpha5"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -896,6 +896,16 @@ final class ConsoleStore: ObservableObject {
             return "音乐状态暂时不可读。"
         }
         return "当前没有 active playback，Music expression 不会自动触发。"
+    }
+
+    func expressionHumanSummary() -> String {
+        let mood = deviceStatus.expressionMood == "--" ? companionState.expression.mood : deviceStatus.expressionMood
+        let accessory = deviceStatus.expressionAccessory == "--" ? companionState.expression.accessory : deviceStatus.expressionAccessory
+        let motion = deviceStatus.expressionMotion == "--" ? companionState.expression.motion : deviceStatus.expressionMotion
+        let reason = deviceStatus.expressionReason == "--" ? companionState.lastDecisionReason : deviceStatus.expressionReason
+        let source = deviceStatus.expressionSource == "--" ? companionState.expression.source : deviceStatus.expressionSource
+        let ttl = deviceStatus.expressionTtlRemainingLabel
+        return "当前表情：\(mood) / \(accessory) / \(motion)。来源：\(source)。原因：\(reason)。TTL：\(ttl)。"
     }
 
     var isTelegramConfiguredSafely: Bool {

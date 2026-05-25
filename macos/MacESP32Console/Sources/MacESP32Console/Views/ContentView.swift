@@ -562,8 +562,13 @@ private struct DisplayAutomationPanel: View {
                         DeviceFact(title: "Suppressed", value: store.companionState.lastExpressionSuppressed)
                         DeviceFact(title: "Transition", value: store.companionState.lastExpressionTransition)
                         DeviceFact(title: "Priority", value: "\(store.companionState.lastExpressionPriority)")
+                        DeviceFact(title: "Personality", value: store.deviceStatus.expressionPersonality)
+                        DeviceFact(title: "TTL Left", value: store.deviceStatus.expressionTtlRemainingLabel)
                         DeviceFact(title: "Music Explain", value: store.musicBehaviorExplanation())
                     }
+                    Text(store.expressionHumanSummary())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -1448,6 +1453,15 @@ private struct TestWidgetsPanel: View {
                         Button("OTA Progress") {
                             Task { await store.sendExpressionPreset(title: "OTA Progress", mode: "ota", mood: "thinking", energy: 45, attention: 92, stress: 35, accessory: "ota", motion: "progress", reason: "manual ota progress test", ttlMs: 60_000) }
                         }
+                        Button("Idle Calm") {
+                            Task { await store.sendExpressionPreset(title: "Idle Calm", mode: "normal", mood: "happy", energy: 42, attention: 38, stress: 5, accessory: "none", motion: "breathe", reason: "manual idle calm test", ttlMs: 60_000) }
+                        }
+                        Button("Calendar Quiet") {
+                            Task { await store.sendExpressionPreset(title: "Calendar Quiet", mode: "calendar", mood: "focus", energy: 48, attention: 70, stress: 12, accessory: "calendar", motion: "slow_blink", reason: "manual calendar quiet test", ttlMs: 60_000) }
+                        }
+                        Button("Mac Stale") {
+                            Task { await store.sendExpressionPreset(title: "Mac Stale", mode: "networkError", mood: "confused", energy: 44, attention: 86, stress: 62, accessory: "wifi", motion: "alert", reason: "Mac stale simulated", ttlMs: 60_000) }
+                        }
                         Button("Clear Expression") {
                             Task { await store.clearExpression() }
                         }
@@ -1530,11 +1544,12 @@ private struct DeviceStatusPanel: View {
                     DeviceFact(title: "Expr Motion", value: store.deviceStatus.expressionMotion)
                     DeviceFact(title: "Expr Source", value: store.deviceStatus.expressionSource)
                     DeviceFact(title: "Expr Priority", value: store.deviceStatus.expressionPriority)
+                    DeviceFact(title: "Expr Personality", value: store.deviceStatus.expressionPersonality)
                     DeviceFact(title: "Expr Transition", value: store.deviceStatus.expressionTransition)
                     DeviceFact(title: "Last Clear", value: store.deviceStatus.expressionLastClearReason)
                     DeviceFact(title: "Expr Age", value: store.deviceStatus.expressionAgeMs)
                     DeviceFact(title: "Expr TTL", value: store.deviceStatus.expressionTtlMs)
-                    DeviceFact(title: "Expr Left", value: store.deviceStatus.expressionTtlRemainingMs)
+                    DeviceFact(title: "Expr Left", value: store.deviceStatus.expressionTtlRemainingLabel)
                     DeviceFact(title: "Expr Expired", value: store.deviceStatus.expressionExpired)
                     DeviceFact(title: "Expr Reason", value: store.deviceStatus.expressionReason)
                     DeviceFact(title: "Display Source", value: store.deviceStatus.displaySource)
@@ -1547,6 +1562,10 @@ private struct DeviceStatusPanel: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                Text(store.expressionHumanSummary())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
             }
         }
     }

@@ -23,7 +23,7 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 中文简介：这是一个本地优先的 Mac 桌面状态屏 / ESP32 桌宠项目。Mac 负责采集状态和处理高级逻辑，Node-RED 负责状态编排与 HTTP API，MQTT 负责通信，ESP32 负责本地表情引擎、OLED 渲染、设备状态与 failsafe。
 
-Current version: `v7.1.0-alpha4`
+Current version: `v7.1.0-alpha5`
 
 ---
 
@@ -83,16 +83,18 @@ Recommended v7 tool entrypoints:
 ./tools/doctor.sh
 ./tools/deploy_runtime.sh
 ./tools/rollback_runtime.sh
-./tools/package_release.sh 7.1.0-alpha4
+./tools/package_release.sh 7.1.0-alpha5
 ```
 
-### v7.1.0-alpha4 Native Expression Engine
+### v7.1.0-alpha5 Native Expression Engine
 
-`v7.1.0-alpha4` fixes native expression face-layer overlap and improves Apple Music / Now Playing behavior explainability. It is built on top of `v7.0.0` stable.
+`v7.1.0-alpha5` polishes Native Expression Engine personality and makes Mac-context-driven expressions feel more natural. It is built on top of `v7.0.0` stable.
 
 - ESP32-native ExpressionState parsing with mood / energy / attention / stress / accessory / motion / TTL / source.
 - Expression rendering isolation: active native expressions own the face layer, so eyes and mouth no longer overlap the legacy FaceEngine drawing.
 - Apple Music / Spotify only trigger Music expression when real playback is detected; paused/open-only states are explained in Timeline and the Automation page.
+- More distinct coding, music, night, network, thermal, OTA and idle-calm personalities.
+- Gentler motion: coding breathes and blinks like a cursor, music bounces lightly, night slow-blinks, and network alerts use stable corner cues instead of noisy flashing.
 - First-stage native presets: coding, music, night, network error, thermal alert and OTA.
 - MQTT/Wi-Fi reconnect cleanup clears stale expression hints before the App sends the next mode hint.
 - Duplicate expression hints are ignored for a short window to reduce retained-command/replay artifacts.
