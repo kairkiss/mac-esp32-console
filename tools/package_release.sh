@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/macos/MacESP32Console"
-RAW_VERSION="${1:-7.1.0-alpha5}"
+RAW_VERSION="${1:-7.1.0-beta1}"
 VERSION="${RAW_VERSION#v}"
 VERSION_LABEL="v${VERSION}"
 shift || true
@@ -50,10 +50,10 @@ require_contains "$PROJECT/script/build_and_run.sh" 'APP_VERSION="${APP_VERSION:
 if [[ ! -f "$ROOT/docs/KNOWN_LIMITS.md" ]]; then
   warn "docs/KNOWN_LIMITS.md is missing"
 fi
-if [[ "$VERSION_LABEL" == "v7.1.0-alpha5" && ! -f "$ROOT/docs/V7_1_ALPHA5_PLAN.md" ]]; then
-  warn "docs/V7_1_ALPHA5_PLAN.md is missing"
+if [[ "$VERSION_LABEL" == "v7.1.0-beta1" && ! -f "$ROOT/docs/V7_1_BETA1_PLAN.md" ]]; then
+  warn "docs/V7_1_BETA1_PLAN.md is missing"
 fi
-if [[ "$VERSION_LABEL" == "v7.1.0-alpha5" && ! -f "$ROOT/docs/EXPRESSION_ENGINE_V7_1.md" ]]; then
+if [[ "$VERSION_LABEL" == "v7.1.0-beta1" && ! -f "$ROOT/docs/EXPRESSION_ENGINE_V7_1.md" ]]; then
   warn "docs/EXPRESSION_ENGINE_V7_1.md is missing"
 fi
 for required_doc in INSTALL.md FIRST_RUN.md DAILY_USE.md TROUBLESHOOTING.md RELEASE_CHECKLIST.md TELEGRAM.md SECURITY_NOTES.md OTA_UPDATE.md SHORTCUTS_INTEGRATION.md KNOWN_LIMITS.md; do
@@ -122,7 +122,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$VERSION_LABEL</string>
   <key>CFBundleVersion</key>
-  <string>9105</string>
+  <string>9201</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSCalendarsUsageDescription</key>
@@ -140,7 +140,7 @@ PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 
 PLIST_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
 PLIST_BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
 [[ "$PLIST_VERSION" == "$VERSION_LABEL" ]] || { echo "Info.plist version mismatch: $PLIST_VERSION" >&2; exit 2; }
-[[ "$PLIST_BUILD" == "9105" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
+[[ "$PLIST_BUILD" == "9201" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
 [[ "$PLIST_BUNDLE" == "$BUNDLE_ID" ]] || { echo "Info.plist bundle id mismatch: $PLIST_BUNDLE" >&2; exit 2; }
 
 SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -154,12 +154,14 @@ Git commit: ${SHA}
 
 ## Highlights
 
-- v7.1 Native Expression Engine behavior alpha on top of v7.0.0 stable.
+- v7.1 Native Expression Engine daily-test beta on top of v7.0.0 stable.
 - ESP32-native expression hints with mood, accessory, motion, TTL and source.
 - Expression rendering isolation so native eyes/mouth no longer overlap the legacy FaceEngine layer.
 - Clear Apple Music / Spotify behavior: active playback triggers music expression; paused/open-only states are explained instead of treated as errors.
 - Personality polish for coding, music, night, network, thermal, OTA and idle-calm expression behavior.
 - Device and Automation pages show expression personality, readable summary and TTL remaining.
+- Expression Daily Health summarizes applied, skipped, suppressed and cleared expression behavior from the last hour.
+- Diagnostic exports include expression_daily_health.json and expression_events.json.
 - Reconnect cleanup for stale expression residue after Wi-Fi/MQTT reconnect.
 - Duplicate expression hint suppression within a short 2-second window.
 - Expression behavior is now connected to Smart Orchestrator and Mac ecosystem context.
@@ -182,7 +184,7 @@ See \`docs/KNOWN_LIMITS.md\`.
 
 ## Upgrade from v7.0.0
 
-v7.1.0-alpha5 is an alpha build for Mac ecosystem-driven native expression behavior. Reinstall the app and update ESP32 firmware through USB or OTA if you want to test expression personality polish. Use v7.0.0 if you need the current stable daily build.
+v7.1.0-beta1 is a beta daily-test build for Mac ecosystem-driven native expression behavior. Reinstall the app and update ESP32 firmware through USB or OTA if you want to test long-running expression stability and Expression Daily Health. Use v7.0.0 if you need the current stable daily build.
 
 ## Verification
 
@@ -224,6 +226,9 @@ if [[ -f "$ROOT/docs/V7_1_ALPHA4_FIXES.md" ]]; then
 fi
 if [[ -f "$ROOT/docs/V7_1_ALPHA5_PLAN.md" ]]; then
   cp "$ROOT/docs/V7_1_ALPHA5_PLAN.md" "$PACKAGE/docs/"
+fi
+if [[ -f "$ROOT/docs/V7_1_BETA1_PLAN.md" ]]; then
+  cp "$ROOT/docs/V7_1_BETA1_PLAN.md" "$PACKAGE/docs/"
 fi
 
 rm -f "$ZIP"

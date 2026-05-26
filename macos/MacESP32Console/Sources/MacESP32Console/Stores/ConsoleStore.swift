@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.1.0-alpha5"
+    let appVersion = "v7.1.0-beta1"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -507,7 +507,8 @@ final class ConsoleStore: ObservableObject {
                 lastManualActionAt: lastManualActionAt,
                 latestSuppressionReason: latestSuppressionReason,
                 appVersion: appVersion,
-                dailyHealthSummary: dailyHealthSummaryDictionary()
+                dailyHealthSummary: dailyHealthSummaryDictionary(),
+                expressionDailyHealthSummary: expressionDailyHealthSummaryDictionary()
             )
             log("Diagnostic package exported", detail: url.path, category: .diagnostics, level: .success)
         } catch {
@@ -933,6 +934,18 @@ final class ConsoleStore: ObservableObject {
         return "过去 1 小时：自动场景 \(summary["automation_decisions"] ?? 0) 次，抑制 \(summary["automation_suppressions"] ?? 0) 次，错误 \(errors) 次。"
     }
 
+    func expressionDailyHealthText() -> String {
+        let summary = expressionDailyHealthSummaryDictionary()
+        let applied = summary["expression_applied"] as? Int ?? 0
+        let suppressed = summary["expression_suppressed"] as? Int ?? 0
+        let skipped = summary["expression_skipped"] as? Int ?? 0
+        let errors = summary["expression_errors"] as? Int ?? 0
+        if errors == 0 {
+            return "过去 1 小时表情运行稳定：应用 \(applied) 次，抑制 \(suppressed) 次，跳过 \(skipped) 次，错误 0 次。"
+        }
+        return "过去 1 小时表情有 \(errors) 次错误：应用 \(applied) 次，抑制 \(suppressed) 次，跳过 \(skipped) 次。"
+    }
+
     func dailyHealthSummaryDictionary() -> [String: Any] {
         let cutoff = Date().addingTimeInterval(-3600)
         let events = companionTimeline.filter { $0.date >= cutoff }
@@ -956,6 +969,99 @@ final class ConsoleStore: ObservableObject {
             "permission_warnings": permission,
             "last_device_refresh": deviceStatus.updatedAt.description,
             "last_mac_context_refresh": macContext.updatedAt.description
+        ]
+    }
+
+    func expressionDailyHealthSummaryDictionary() -> [String: Any] {
+        let cutoff = Date().addingTimeInterval(-3600)
+        var applied = 0
+        var suppressed = 0
+        var skipped = 0
+        var cleared = 0
+        var coding = 0
+        var music = 0
+        var night = 0
+        var critical = 0
+        var manual = 0
+        var errors = 0
+        var reconnectCleanup = 0
+        var latestSuppressedReason = "none"
+        var latestSkippedReason = "none"
+        var latestClearReason = deviceStatus.expressionLastClearReason
+
+        for event in companionTimeline where event.date >= cutoff {
+            let text = "\(event.title) \(event.detail)".lowercased()
+            let isExpressionEvent = text.contains("expression") ||
+                text.contains("表情") ||
+                text.contains("music") ||
+                text.contains("coding") ||
+                text.contains("reconnect cleanup") ||
+                text.contains("clear stale")
+
+            if isExpressionEvent && (text.contains("applied") || text.contains("expression:")) {
+                applied += 1
+            }
+            if event.kind == .automationSuppressed || event.kind == .quietSuppressed {
+                suppressed += 1
+                if latestSuppressedReason == "none" {
+                    latestSuppressedReason = "\(event.title)：\(event.detail)"
+                }
+            }
+            if text.contains("skipped") || text.contains("跳过") || text.contains("no active playback") || text.contains("未播放") {
+                skipped += 1
+                if latestSkippedReason == "none" {
+                    latestSkippedReason = "\(event.title)：\(event.detail)"
+                }
+            }
+            if text.contains("clear") || text.contains("清除") || text.contains("reconnect cleanup") {
+                cleared += 1
+                if latestClearReason == deviceStatus.expressionLastClearReason {
+                    latestClearReason = "\(event.title)：\(event.detail)"
+                }
+            }
+            if isExpressionEvent && (text.contains("code") || text.contains("coding") || text.contains("codex") || text.contains("terminal")) {
+                coding += 1
+            }
+            if isExpressionEvent && (text.contains("music") || text.contains("spotify") || text.contains("playing")) {
+                music += 1
+            }
+            if isExpressionEvent && (text.contains("night") || text.contains("moon") || text.contains("夜间")) {
+                night += 1
+            }
+            if isExpressionEvent && (text.contains("network") || text.contains("mqtt") || text.contains("wifi") || text.contains("thermal") || text.contains("温度") || text.contains("ota")) {
+                critical += 1
+            }
+            if event.source == .user && (text.contains("expression") || text.contains("表情")) {
+                manual += 1
+            }
+            if isExpressionEvent && event.severity == .error {
+                errors += 1
+            }
+            if text.contains("reconnect cleanup") {
+                reconnectCleanup += 1
+            }
+        }
+
+        return [
+            "window_sec": 3600,
+            "expression_applied": applied,
+            "expression_suppressed": suppressed,
+            "expression_skipped": skipped,
+            "expression_cleared": cleared,
+            "coding_expression": coding,
+            "music_expression": music,
+            "night_expression": night,
+            "critical_expression": critical,
+            "manual_expression": manual,
+            "expression_errors": errors,
+            "current_expression": expressionHumanSummary(),
+            "current_personality": deviceStatus.expressionPersonality,
+            "current_ttl_remaining": deviceStatus.expressionTtlRemainingLabel,
+            "last_expression_applied": companionState.lastExpressionApplied,
+            "last_suppressed_reason": latestSuppressedReason,
+            "last_skipped_reason": latestSkippedReason,
+            "last_clear_reason": latestClearReason,
+            "reconnect_cleanup_count": reconnectCleanup
         ]
     }
 

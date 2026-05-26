@@ -1,6 +1,6 @@
 # Known Limits
 
-Mac-ESP32 Console `v7.0.0` is the first daily stable release. `v7.1.0-alpha5` starts Native Expression Engine work on top of that stable base. It intentionally keeps several boundaries.
+Mac-ESP32 Console `v7.0.0` is the first daily stable release. `v7.1.0-beta1` starts Native Expression Engine work on top of that stable base. It intentionally keeps several boundaries.
 
 ## Security
 
@@ -23,7 +23,7 @@ Mac-ESP32 Console `v7.0.0` is the first daily stable release. `v7.1.0-alpha5` st
 
 ## ESP32 Expression
 
-- `v7.1.0-alpha5` adds first-stage native expression hints, isolated expression face rendering, reconnect cleanup and personality polish for Mac-context expression behavior.
+- `v7.1.0-beta1` adds first-stage native expression hints, isolated expression face rendering, reconnect cleanup and personality polish for Mac-context expression behavior.
 - This is still alpha: not every mood has a unique drawing.
 - Motion effects are deliberately conservative for the 128x64 monochrome OLED.
 - Expression mainly affects the face scene and does not override complex bitmap/text scenes.

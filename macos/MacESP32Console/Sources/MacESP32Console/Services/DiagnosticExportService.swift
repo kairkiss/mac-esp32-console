@@ -23,7 +23,8 @@ struct DiagnosticExportService {
         lastManualActionAt: Date?,
         latestSuppressionReason: String,
         appVersion: String,
-        dailyHealthSummary: [String: Any]
+        dailyHealthSummary: [String: Any],
+        expressionDailyHealthSummary: [String: Any]
     ) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -46,6 +47,8 @@ struct DiagnosticExportService {
         try writeJSON(companionPolicy, to: folder.appendingPathComponent("companion_policy.json"))
         try writeJSON(suppressionSummary, to: folder.appendingPathComponent("suppression_summary.json"))
         try writeJSON(dailyHealthSummary, to: folder.appendingPathComponent("daily_health_summary.json"))
+        try writeJSON(expressionDailyHealthSummary, to: folder.appendingPathComponent("expression_daily_health.json"))
+        try writeJSON(["events": expressionEvents(from: companionTimeline).map(\.dictionary)], to: folder.appendingPathComponent("expression_events.json"))
         try writeLogFiles(appLogs, to: folder)
         try telegramLogs
             .map { AppLogEntry.redact("[\($0.date)] \($0.text)") }
@@ -68,6 +71,7 @@ struct DiagnosticExportService {
         Quiet until: \(quietUntil?.description ?? "none")
         Last manual action age: \(lastManualActionAt.map { "\(Int(Date().timeIntervalSince($0)))s" } ?? "none")
         Latest suppression reason: \(latestSuppressionReason.isEmpty ? "none" : latestSuppressionReason)
+        Expression health: \(expressionDailyHealthSummary)
         Latest permission warning: \(ecosystemHealth.latestWarning.isEmpty ? "none" : ecosystemHealth.latestWarning)
         Recent error: \(companionState.lastError.isEmpty ? "none" : companionState.lastError)
         Latest timeline error: \(companionTimeline.first(where: { $0.severity == .error })?.detail ?? "none")
@@ -122,6 +126,21 @@ struct DiagnosticExportService {
             }
         }
         return "unknown"
+    }
+
+    private func expressionEvents(from timeline: [CompanionTimelineEvent]) -> [CompanionTimelineEvent] {
+        timeline.filter { event in
+            let text = "\(event.title) \(event.detail)".lowercased()
+            return text.contains("expression") ||
+                   text.contains("表情") ||
+                   text.contains("music") ||
+                   text.contains("coding") ||
+                   text.contains("suppressed") ||
+                   text.contains("skipped") ||
+                   text.contains("reconnect cleanup") ||
+                   event.kind == .automationSuppressed ||
+                   event.kind == .quietSuppressed
+        }
     }
 }
 

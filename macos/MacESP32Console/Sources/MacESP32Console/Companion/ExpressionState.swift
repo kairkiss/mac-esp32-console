@@ -35,7 +35,7 @@ struct ExpressionState: Codable, Equatable {
         case .music:
             state = .init(mood: "happy", energy: 72, attention: 52, stress: 8, social: "user_active", accessory: "music", motion: "bounce", reason: reason, ttlMs: 120_000, source: "automation", priority: mode.priority)
         case .calendar:
-            state = .init(mood: "focus", energy: 60, attention: 76, stress: 18, social: "user_active", accessory: "calendar", motion: "alert", reason: reason, ttlMs: 120_000, source: "automation", priority: mode.priority)
+            state = .init(mood: "focus", energy: 54, attention: 76, stress: 14, social: "user_active", accessory: "calendar", motion: "slow_blink", reason: reason, ttlMs: 120_000, source: "automation", priority: mode.priority)
         case .meeting:
             state = .init(mood: "quiet", energy: 38, attention: 72, stress: 20, social: "user_active", accessory: "calendar", motion: "slow_blink", reason: reason, ttlMs: 120_000, source: "automation", priority: mode.priority)
         case .night:

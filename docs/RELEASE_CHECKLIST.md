@@ -2,8 +2,8 @@
 
 Before publishing a release:
 
-1. App displays `v7.0.0`.
-2. ESP32 `fw_version` displays `v7.0.0`.
+1. App displays the target release version.
+2. ESP32 `fw_version` displays the target release version.
 3. App starts without a “Where is Spotify?” prompt.
 4. Home displays version, mode, mood, ESP32 status and next step.
 5. Node-RED endpoint is reachable.
@@ -29,6 +29,8 @@ Before publishing a release:
 25. Diagnostic package includes structured category logs and redaction note.
 26. Home shows one-hour Daily Health Summary.
 27. ESP32 expression accessory overlay is visible for at least music/code/wifi/heat/ota hints.
+28. Expression Daily Health shows applied / skipped / suppressed / cleared counts.
+29. Diagnostic package includes `expression_daily_health.json` and `expression_events.json`.
 
 Required commands:
 
@@ -39,6 +41,6 @@ swift build
 cd ../..
 python3 nodered/make_flow_v6_lite.py
 ~/bin/arduino-cli compile --fqbn esp32:esp32:esp32 esp32/bkb_desk_pet_v6_lite
-./tools/package_release.sh 7.0.0 --dry-run
-./tools/package_release.sh 7.0.0 --force
+./tools/package_release.sh 7.1.0-beta1 --dry-run
+./tools/package_release.sh 7.1.0-beta1 --force
 ```

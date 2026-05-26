@@ -37,7 +37,7 @@ Every decision carries a reason. The Home page and diagnostics export use this r
 
 ## Expression Behavior
 
-In `v7.1.0-alpha5`, the app computes and sends expression behavior from Mac context and orchestrator decisions. Alpha5 keeps face-layer isolation and makes coding, music, night, network, OTA, thermal and idle-calm personalities more distinct:
+In `v7.1.0-beta1`, the app computes and sends expression behavior from Mac context and orchestrator decisions. Beta1 keeps face-layer isolation, keeps the alpha reconnect cleanup, and adds daily health visibility for coding, music, night, network, OTA, thermal and idle-calm expression behavior:
 
 - mood
 - energy

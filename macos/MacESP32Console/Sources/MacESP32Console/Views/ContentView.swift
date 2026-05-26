@@ -208,7 +208,11 @@ private struct CompanionHomePanel: View {
                     Text(store.dailyBehaviorSummary())
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                    Text(store.expressionDailyHealthText())
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                     let health = store.dailyHealthSummaryDictionary()
+                    let expressionHealth = store.expressionDailyHealthSummaryDictionary()
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
                         DeviceFact(title: "自动场景", value: "\(health["automation_decisions"] ?? 0)")
                         DeviceFact(title: "抑制", value: "\(health["automation_suppressions"] ?? 0)")
@@ -218,6 +222,10 @@ private struct CompanionHomePanel: View {
                         DeviceFact(title: "Shortcuts", value: "\(health["shortcuts_actions"] ?? 0)")
                         DeviceFact(title: "网络变化", value: "\(health["network_changes"] ?? 0)")
                         DeviceFact(title: "权限提示", value: "\(health["permission_warnings"] ?? 0)")
+                        DeviceFact(title: "表情应用", value: "\(expressionHealth["expression_applied"] ?? 0)")
+                        DeviceFact(title: "表情跳过", value: "\(expressionHealth["expression_skipped"] ?? 0)")
+                        DeviceFact(title: "表情清理", value: "\(expressionHealth["expression_cleared"] ?? 0)")
+                        DeviceFact(title: "Critical", value: "\(expressionHealth["critical_expression"] ?? 0)")
                     }
                     Text("如果抑制次数明显高于自动场景次数，说明防刷屏策略正在工作；如果错误次数增加，优先看“诊断与向导”。")
                         .font(.caption)
@@ -557,6 +565,10 @@ private struct DisplayAutomationPanel: View {
                     Text("Quiet Hours：23:30 - 08:00。夜间会抑制普通 coding/music 刷屏，但允许 OTA、网络异常、过热和手动动作。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Text(store.expressionDailyHealthText())
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    let expressionHealth = store.expressionDailyHealthSummaryDictionary()
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 10)], spacing: 10) {
                         DeviceFact(title: "Applied", value: store.companionState.lastExpressionApplied)
                         DeviceFact(title: "Suppressed", value: store.companionState.lastExpressionSuppressed)
@@ -564,9 +576,15 @@ private struct DisplayAutomationPanel: View {
                         DeviceFact(title: "Priority", value: "\(store.companionState.lastExpressionPriority)")
                         DeviceFact(title: "Personality", value: store.deviceStatus.expressionPersonality)
                         DeviceFact(title: "TTL Left", value: store.deviceStatus.expressionTtlRemainingLabel)
+                        DeviceFact(title: "1h Applied", value: "\(expressionHealth["expression_applied"] ?? 0)")
+                        DeviceFact(title: "1h Skipped", value: "\(expressionHealth["expression_skipped"] ?? 0)")
+                        DeviceFact(title: "1h Cleared", value: "\(expressionHealth["expression_cleared"] ?? 0)")
                         DeviceFact(title: "Music Explain", value: store.musicBehaviorExplanation())
                     }
                     Text(store.expressionHumanSummary())
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("最近跳过：\(expressionHealth["last_skipped_reason"] ?? "none")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1461,6 +1479,18 @@ private struct TestWidgetsPanel: View {
                         }
                         Button("Mac Stale") {
                             Task { await store.sendExpressionPreset(title: "Mac Stale", mode: "networkError", mood: "confused", energy: 44, attention: 86, stress: 62, accessory: "wifi", motion: "alert", reason: "Mac stale simulated", ttlMs: 60_000) }
+                        }
+                        Button("Sim Playing Music") {
+                            Task { await store.sendExpressionPreset(title: "Sim Playing Music", mode: "music", mood: "happy", energy: 70, attention: 52, stress: 8, accessory: "music", motion: "bounce", reason: "simulated active playback", ttlMs: 60_000) }
+                        }
+                        Button("Sim Music Paused") {
+                            store.recordTimeline(source: .user, kind: .automationSuppressed, mode: .music, title: "Music expression skipped", detail: "Apple Music is open but no active playback was detected.", severity: .info)
+                        }
+                        Button("Sim Long Idle") {
+                            Task { await store.sendExpressionPreset(title: "Sim Long Idle", mode: "normal", mood: "happy", energy: 34, attention: 30, stress: 3, accessory: "none", motion: "breathe", reason: "simulated long idle calm", ttlMs: 60_000, priority: 20) }
+                        }
+                        Button("Sim Meeting Soon") {
+                            Task { await store.sendExpressionPreset(title: "Sim Meeting Soon", mode: "meeting", mood: "quiet", energy: 36, attention: 74, stress: 16, accessory: "calendar", motion: "slow_blink", reason: "simulated meeting in 12 minutes", ttlMs: 60_000, priority: 65) }
                         }
                         Button("Clear Expression") {
                             Task { await store.clearExpression() }
