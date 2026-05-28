@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.1.0-beta1"
+    let appVersion = "v7.1.0-beta2"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -68,6 +68,7 @@ final class ConsoleStore: ObservableObject {
     @Published var displayEvents: [DisplayEventTimelineEntry] = []
     @Published var companionState = CompanionState()
     @Published var companionTimeline: [CompanionTimelineEvent] = []
+    @Published var expressionHealthEvents: [ExpressionHealthEvent] = []
     @Published var timelineFilter: CompanionTimelineFilter = .all
     @Published var manualCompanionMode: CompanionMode?
     @Published var lastShortcutAction = "none"
@@ -508,7 +509,8 @@ final class ConsoleStore: ObservableObject {
                 latestSuppressionReason: latestSuppressionReason,
                 appVersion: appVersion,
                 dailyHealthSummary: dailyHealthSummaryDictionary(),
-                expressionDailyHealthSummary: expressionDailyHealthSummaryDictionary()
+                expressionDailyHealthSummary: expressionDailyHealthSummaryDictionary(),
+                expressionHealthEvents: expressionHealthEvents
             )
             log("Diagnostic package exported", detail: url.path, category: .diagnostics, level: .success)
         } catch {
@@ -550,6 +552,8 @@ final class ConsoleStore: ObservableObject {
             )
             log("Expression hint sent", detail: "\(title): \(mood)/\(accessory)/\(motion)", category: .device, level: .success)
             recordTimeline(source: .user, kind: .manualAction, mode: CompanionMode(rawValue: mode) ?? .normal, title: "Expression: \(title)", detail: reason, severity: .success)
+            let eventExpression = ExpressionState(mood: mood, energy: energy, attention: attention, stress: stress, social: "user_active", accessory: accessory, motion: motion, reason: reason, ttlMs: ttlMs, source: "manual_test", priority: priority)
+            recordExpressionEvent(.applied, mode: CompanionMode(rawValue: mode) ?? .normal, expression: eventExpression, source: "manual_test", reason: reason)
             try? await Task.sleep(nanoseconds: 600_000_000)
             await refreshDeviceStatus()
         } catch {
@@ -563,6 +567,7 @@ final class ConsoleStore: ObservableObject {
             try await NodeRedClient(baseURL: nodeRedURL).clearExpression(source: "manual_test")
             log("Expression hint cleared", category: .device, level: .success)
             recordTimeline(source: .user, kind: .manualAction, mode: .normal, title: "清除 Expression", detail: "回到普通 face", severity: .success)
+            recordExpressionEvent(.cleared, mode: .normal, expression: companionState.expression, source: "manual_test", reason: "回到普通 face", clearReason: "manual_clear")
             try? await Task.sleep(nanoseconds: 600_000_000)
             await refreshDeviceStatus()
         } catch {
@@ -733,12 +738,27 @@ final class ConsoleStore: ObservableObject {
             companionState.lastExpressionSuppressed = "\(event.title)：\(event.detail)"
             log(event.title, detail: event.detail, category: .companion, level: event.severity == .warning || event.severity == .error ? .warning : .info)
             companionTimeline.insert(event, at: 0)
+            let type: ExpressionHealthEventType = event.title.lowercased().contains("skipped") || event.detail.lowercased().contains("no active playback") ? .skipped : .suppressed
+            recordExpressionEvent(
+                type,
+                mode: event.mode,
+                mood: companionState.expression.mood,
+                accessory: companionState.expression.accessory,
+                motion: companionState.expression.motion,
+                personality: deviceStatus.expressionPersonality,
+                priority: event.mode?.priority ?? companionState.lastExpressionPriority,
+                source: event.source.rawValue,
+                reason: event.detail,
+                suppressedBy: type == .suppressed ? event.title : "",
+                skippedReason: type == .skipped ? event.detail : ""
+            )
         }
         companionTimeline = Array(companionTimeline.prefix(120))
         switch decision {
         case .showScene(let preset, let reason, let mode):
             guard !isSending && !isDeepSeekRunning else {
                 recordTimeline(source: source, kind: .automationSuppressed, mode: mode, title: "自动场景被延后", detail: "手动显示或 AI 正在使用屏幕", severity: .warning)
+                recordExpressionEvent(.suppressed, mode: mode, expression: companionState.expression, source: source.rawValue, reason: "手动显示或 AI 正在使用屏幕", suppressedBy: "display_busy")
                 return
             }
             updateCompanionState(mode: mode, reason: reason)
@@ -748,6 +768,7 @@ final class ConsoleStore: ObservableObject {
         case .showWidget(let widget, let reason, let mode):
             guard !isSending && !isDeepSeekRunning else {
                 recordTimeline(source: source, kind: .automationSuppressed, mode: mode, title: "自动小组件被延后", detail: "手动显示或 AI 正在使用屏幕", severity: .warning)
+                recordExpressionEvent(.suppressed, mode: mode, expression: companionState.expression, source: source.rawValue, reason: "手动显示或 AI 正在使用屏幕", suppressedBy: "display_busy")
                 return
             }
             updateCompanionState(mode: mode, reason: reason)
@@ -777,6 +798,7 @@ final class ConsoleStore: ObservableObject {
             updateCompanionState(mode: companionState.mode, reason: reason)
             if source == .user {
                 recordTimeline(source: source, kind: .automationSuppressed, mode: companionState.mode, title: "没有触发场景", detail: reason, severity: .info)
+                recordExpressionEvent(.skipped, mode: companionState.mode, expression: companionState.expression, source: source.rawValue, reason: reason, skippedReason: reason)
             }
         }
     }
@@ -816,6 +838,86 @@ final class ConsoleStore: ObservableObject {
         companionState.lastExpressionPriority = expression.priority
         log("Expression applied", detail: "\(expression.mood) \(expression.accessory) \(expression.motion) / \(reason)", category: .companion, level: .success)
         recordTimeline(source: source, kind: .automationDecision, mode: mode, title: "Expression applied", detail: "\(expression.mood)/\(expression.accessory)/\(expression.motion)：\(reason)", severity: mode == .thermalAlert || mode == .networkError ? .warning : .info)
+        recordExpressionEvent(.applied, mode: mode, expression: expression, source: source.rawValue, reason: reason)
+    }
+
+    func recordExpressionSkipped(mode: CompanionMode, reason: String, source: CompanionEventSource = .user) {
+        recordTimeline(source: source, kind: .automationSuppressed, mode: mode, title: "Expression skipped", detail: reason, severity: .info)
+        recordExpressionEvent(.skipped, mode: mode, expression: companionState.expression, source: source.rawValue, reason: reason, skippedReason: reason)
+    }
+
+    private func recordExpressionEvent(
+        _ type: ExpressionHealthEventType,
+        mode: CompanionMode?,
+        expression: ExpressionState,
+        source: String,
+        reason: String,
+        suppressedBy: String = "",
+        skippedReason: String = "",
+        clearReason: String = ""
+    ) {
+        recordExpressionEvent(
+            type,
+            mode: mode,
+            mood: expression.mood,
+            accessory: expression.accessory,
+            motion: expression.motion,
+            personality: expressionPersonality(for: expression),
+            priority: expression.priority,
+            source: source,
+            reason: reason,
+            ttlMs: expression.ttlMs,
+            suppressedBy: suppressedBy,
+            skippedReason: skippedReason,
+            clearReason: clearReason
+        )
+    }
+
+    private func recordExpressionEvent(
+        _ type: ExpressionHealthEventType,
+        mode: CompanionMode?,
+        mood: String,
+        accessory: String,
+        motion: String,
+        personality: String,
+        priority: Int,
+        source: String,
+        reason: String,
+        ttlMs: Int = 0,
+        suppressedBy: String = "",
+        skippedReason: String = "",
+        clearReason: String = ""
+    ) {
+        expressionHealthEvents.insert(.init(
+            eventType: type,
+            mode: mode,
+            mood: mood,
+            accessory: accessory,
+            motion: motion,
+            personality: personality,
+            priority: priority,
+            source: source,
+            reason: reason,
+            ttlMs: ttlMs,
+            suppressedBy: suppressedBy,
+            skippedReason: skippedReason,
+            clearReason: clearReason
+        ), at: 0)
+        expressionHealthEvents = Array(expressionHealthEvents.prefix(500))
+    }
+
+    private func expressionPersonality(for expression: ExpressionState) -> String {
+        switch expression.accessory {
+        case "code": return "coding_focus"
+        case "music": return "music_calm"
+        case "moon": return "night_sleepy"
+        case "wifi": return "network_alert"
+        case "heat": return "thermal_watch"
+        case "ota": return "ota_thinking"
+        case "calendar": return "calendar_quiet"
+        default:
+            return expression.motion == "breathe" ? "idle_calm" : "base_face"
+        }
     }
 
     func recordTimeline(source: CompanionEventSource, kind: CompanionEventKind = .automationDecision, mode: CompanionMode?, title: String, detail: String, severity: CompanionSeverity) {
@@ -981,69 +1083,75 @@ final class ConsoleStore: ObservableObject {
         var coding = 0
         var music = 0
         var night = 0
-        var critical = 0
         var manual = 0
         var errors = 0
         var reconnectCleanup = 0
         var latestSuppressedReason = "none"
         var latestSkippedReason = "none"
         var latestClearReason = deviceStatus.expressionLastClearReason
+        var latestAppliedReason = companionState.lastExpressionApplied
+        var network = 0
+        var thermal = 0
+        var ota = 0
+        var idle = 0
+        var calendar = 0
+        var ttlTotal = 0
+        var ttlCount = 0
 
-        for event in companionTimeline where event.date >= cutoff {
-            let text = "\(event.title) \(event.detail)".lowercased()
-            let isExpressionEvent = text.contains("expression") ||
-                text.contains("表情") ||
-                text.contains("music") ||
-                text.contains("coding") ||
-                text.contains("reconnect cleanup") ||
-                text.contains("clear stale")
-
-            if isExpressionEvent && (text.contains("applied") || text.contains("expression:")) {
+        for event in expressionHealthEvents where event.timestamp >= cutoff {
+            switch event.eventType {
+            case .applied, .replaced:
                 applied += 1
-            }
-            if event.kind == .automationSuppressed || event.kind == .quietSuppressed {
+                if latestAppliedReason == companionState.lastExpressionApplied {
+                    latestAppliedReason = "\(event.mood)/\(event.accessory)/\(event.motion)：\(event.reason)"
+                }
+                if event.ttlMs > 0 {
+                    ttlTotal += event.ttlMs
+                    ttlCount += 1
+                }
+            case .suppressed:
                 suppressed += 1
                 if latestSuppressedReason == "none" {
-                    latestSuppressedReason = "\(event.title)：\(event.detail)"
+                    latestSuppressedReason = event.suppressedBy.isEmpty ? event.reason : "\(event.suppressedBy)：\(event.reason)"
                 }
-            }
-            if text.contains("skipped") || text.contains("跳过") || text.contains("no active playback") || text.contains("未播放") {
+            case .skipped:
                 skipped += 1
                 if latestSkippedReason == "none" {
-                    latestSkippedReason = "\(event.title)：\(event.detail)"
+                    latestSkippedReason = event.skippedReason.isEmpty ? event.reason : event.skippedReason
                 }
-            }
-            if text.contains("clear") || text.contains("清除") || text.contains("reconnect cleanup") {
+            case .cleared, .expired:
                 cleared += 1
                 if latestClearReason == deviceStatus.expressionLastClearReason {
-                    latestClearReason = "\(event.title)：\(event.detail)"
+                    latestClearReason = event.clearReason.isEmpty ? event.reason : event.clearReason
                 }
             }
-            if isExpressionEvent && (text.contains("code") || text.contains("coding") || text.contains("codex") || text.contains("terminal")) {
-                coding += 1
+
+            switch event.personality {
+            case "coding_focus": coding += 1
+            case "music_calm": music += 1
+            case "night_sleepy": night += 1
+            case "network_alert": network += 1
+            case "thermal_watch": thermal += 1
+            case "ota_thinking": ota += 1
+            case "idle_calm": idle += 1
+            case "calendar_quiet": calendar += 1
+            default: break
             }
-            if isExpressionEvent && (text.contains("music") || text.contains("spotify") || text.contains("playing")) {
-                music += 1
-            }
-            if isExpressionEvent && (text.contains("night") || text.contains("moon") || text.contains("夜间")) {
-                night += 1
-            }
-            if isExpressionEvent && (text.contains("network") || text.contains("mqtt") || text.contains("wifi") || text.contains("thermal") || text.contains("温度") || text.contains("ota")) {
-                critical += 1
-            }
-            if event.source == .user && (text.contains("expression") || text.contains("表情")) {
+
+            if event.source == "manual_test" || event.source == "user" {
                 manual += 1
             }
-            if isExpressionEvent && event.severity == .error {
+            if event.reason.lowercased().contains("error") || event.reason.contains("失败") {
                 errors += 1
             }
-            if text.contains("reconnect cleanup") {
+            if event.clearReason.contains("reconnect") || event.reason.contains("reconnect") {
                 reconnectCleanup += 1
             }
         }
 
         return [
             "window_sec": 3600,
+            "source": "structured_expression_events",
             "expression_applied": applied,
             "expression_suppressed": suppressed,
             "expression_skipped": skipped,
@@ -1051,13 +1159,19 @@ final class ConsoleStore: ObservableObject {
             "coding_expression": coding,
             "music_expression": music,
             "night_expression": night,
-            "critical_expression": critical,
+            "network_expression": network,
+            "thermal_expression": thermal,
+            "ota_expression": ota,
+            "idle_expression": idle,
+            "calendar_expression": calendar,
+            "critical_expression": network + thermal + ota,
             "manual_expression": manual,
             "expression_errors": errors,
+            "average_ttl_ms": ttlCount == 0 ? 0 : ttlTotal / ttlCount,
             "current_expression": expressionHumanSummary(),
             "current_personality": deviceStatus.expressionPersonality,
             "current_ttl_remaining": deviceStatus.expressionTtlRemainingLabel,
-            "last_expression_applied": companionState.lastExpressionApplied,
+            "last_expression_applied": latestAppliedReason,
             "last_suppressed_reason": latestSuppressedReason,
             "last_skipped_reason": latestSkippedReason,
             "last_clear_reason": latestClearReason,
@@ -1108,6 +1222,7 @@ final class ConsoleStore: ObservableObject {
             }
             if previousReason != "ok", deviceStatus.networkReason == "ok" {
                 recordTimeline(source: .network, kind: .deviceAction, mode: companionState.mode, title: "Expression reconnect cleanup", detail: "network recovered, clear stale expression", severity: .info)
+                recordExpressionEvent(.cleared, mode: companionState.mode, expression: companionState.expression, source: "reconnect_cleanup", reason: "network recovered, clear stale expression", clearReason: "mqtt_reconnect_cleanup")
                 Task { [nodeRedURL] in
                     try? await NodeRedClient(baseURL: nodeRedURL).clearExpression(source: "reconnect_cleanup")
                 }

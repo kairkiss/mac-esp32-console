@@ -1484,7 +1484,7 @@ private struct TestWidgetsPanel: View {
                             Task { await store.sendExpressionPreset(title: "Sim Playing Music", mode: "music", mood: "happy", energy: 70, attention: 52, stress: 8, accessory: "music", motion: "bounce", reason: "simulated active playback", ttlMs: 60_000) }
                         }
                         Button("Sim Music Paused") {
-                            store.recordTimeline(source: .user, kind: .automationSuppressed, mode: .music, title: "Music expression skipped", detail: "Apple Music is open but no active playback was detected.", severity: .info)
+                            store.recordExpressionSkipped(mode: .music, reason: "Apple Music is open but no active playback was detected.")
                         }
                         Button("Sim Long Idle") {
                             Task { await store.sendExpressionPreset(title: "Sim Long Idle", mode: "normal", mood: "happy", energy: 34, attention: 30, stress: 3, accessory: "none", motion: "breathe", reason: "simulated long idle calm", ttlMs: 60_000, priority: 20) }

@@ -24,7 +24,8 @@ struct DiagnosticExportService {
         latestSuppressionReason: String,
         appVersion: String,
         dailyHealthSummary: [String: Any],
-        expressionDailyHealthSummary: [String: Any]
+        expressionDailyHealthSummary: [String: Any],
+        expressionHealthEvents: [ExpressionHealthEvent]
     ) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -48,7 +49,7 @@ struct DiagnosticExportService {
         try writeJSON(suppressionSummary, to: folder.appendingPathComponent("suppression_summary.json"))
         try writeJSON(dailyHealthSummary, to: folder.appendingPathComponent("daily_health_summary.json"))
         try writeJSON(expressionDailyHealthSummary, to: folder.appendingPathComponent("expression_daily_health.json"))
-        try writeJSON(["events": expressionEvents(from: companionTimeline).map(\.dictionary)], to: folder.appendingPathComponent("expression_events.json"))
+        try writeJSON(["events": expressionHealthEvents.map(\.dictionary)], to: folder.appendingPathComponent("expression_events.json"))
         try writeLogFiles(appLogs, to: folder)
         try telegramLogs
             .map { AppLogEntry.redact("[\($0.date)] \($0.text)") }
@@ -66,12 +67,19 @@ struct DiagnosticExportService {
         Current mode: \(companionState.mode.title)
         Current scene: \(deviceStatus.scene)
         Expression: \(companionState.expression.mood) / energy \(companionState.expression.energy) / attention \(companionState.expression.attention) / stress \(companionState.expression.stress)
+        Expression personality: \(deviceStatus.expressionPersonality)
         Current Mac IP hint: \(currentMacIPHint.isEmpty ? "unknown" : currentMacIPHint)
         Auto scene enabled: \(autoSceneEnabled)
         Quiet until: \(quietUntil?.description ?? "none")
         Last manual action age: \(lastManualActionAt.map { "\(Int(Date().timeIntervalSince($0)))s" } ?? "none")
         Latest suppression reason: \(latestSuppressionReason.isEmpty ? "none" : latestSuppressionReason)
         Expression health: \(expressionDailyHealthSummary)
+        Latest expression applied: \(expressionDailyHealthSummary["last_expression_applied"] ?? "none")
+        Latest expression skipped: \(expressionDailyHealthSummary["last_skipped_reason"] ?? "none")
+        Latest expression suppressed: \(expressionDailyHealthSummary["last_suppressed_reason"] ?? "none")
+        Latest expression cleared: \(expressionDailyHealthSummary["last_clear_reason"] ?? "none")
+        Music behavior: \(musicBehaviorExplanation(macContext: macContext))
+        Reconnect cleanup count: \(expressionDailyHealthSummary["reconnect_cleanup_count"] ?? 0)
         Latest permission warning: \(ecosystemHealth.latestWarning.isEmpty ? "none" : ecosystemHealth.latestWarning)
         Recent error: \(companionState.lastError.isEmpty ? "none" : companionState.lastError)
         Latest timeline error: \(companionTimeline.first(where: { $0.severity == .error })?.detail ?? "none")
@@ -128,19 +136,17 @@ struct DiagnosticExportService {
         return "unknown"
     }
 
-    private func expressionEvents(from timeline: [CompanionTimelineEvent]) -> [CompanionTimelineEvent] {
-        timeline.filter { event in
-            let text = "\(event.title) \(event.detail)".lowercased()
-            return text.contains("expression") ||
-                   text.contains("表情") ||
-                   text.contains("music") ||
-                   text.contains("coding") ||
-                   text.contains("suppressed") ||
-                   text.contains("skipped") ||
-                   text.contains("reconnect cleanup") ||
-                   event.kind == .automationSuppressed ||
-                   event.kind == .quietSuppressed
+    private func musicBehaviorExplanation(macContext: MacContextSnapshot) -> String {
+        if let playing = macContext.nowPlaying, playing.isPlaying {
+            return "\(playing.sourceApp) playing \(playing.title)"
         }
+        if macContext.app.lowercased().contains("music") {
+            return "Apple Music is open but no active playback was detected."
+        }
+        if macContext.app.lowercased().contains("spotify") {
+            return "Spotify is open but no active playback was detected."
+        }
+        return "No active playback detected."
     }
 }
 
@@ -167,6 +173,28 @@ private extension DisplayEventTimelineEntry {
             "rule": rule,
             "scene": scene.rawValue,
             "reason": reason
+        ]
+    }
+}
+
+private extension ExpressionHealthEvent {
+    var dictionary: [String: Any] {
+        [
+            "id": id.uuidString,
+            "timestamp": timestamp.description,
+            "event_type": eventType.rawValue,
+            "mode": mode,
+            "mood": mood,
+            "accessory": accessory,
+            "motion": motion,
+            "personality": personality,
+            "priority": priority,
+            "source": source,
+            "reason": reason,
+            "ttl_ms": ttlMs,
+            "suppressed_by": suppressedBy,
+            "skipped_reason": skippedReason,
+            "clear_reason": clearReason
         ]
     }
 }

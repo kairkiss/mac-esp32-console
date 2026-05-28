@@ -23,7 +23,7 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 中文简介：这是一个本地优先的 Mac 桌面状态屏 / ESP32 桌宠项目。Mac 负责采集状态和处理高级逻辑，Node-RED 负责状态编排与 HTTP API，MQTT 负责通信，ESP32 负责本地表情引擎、OLED 渲染、设备状态与 failsafe。
 
-Current version: `v7.1.0-beta1`
+Current version: `v7.1.0-beta2`
 
 ---
 
@@ -83,20 +83,20 @@ Recommended v7 tool entrypoints:
 ./tools/doctor.sh
 ./tools/deploy_runtime.sh
 ./tools/rollback_runtime.sh
-./tools/package_release.sh 7.1.0-beta1
+./tools/package_release.sh 7.1.0-beta2
 ```
 
-### v7.1.0-beta1 Native Expression Daily Test
+### v7.1.0-beta2 Daily Behavior Tuning
 
-`v7.1.0-beta1` starts the daily-test phase of the Native Expression Engine. It focuses on long-running expression behavior, Mac ecosystem context, quietness, explainability and real-device usability. It is built on top of `v7.0.0` stable.
+`v7.1.0-beta2` tunes daily Native Expression Engine behavior after two days of real-device beta1 use. It focuses on stability, quietness, expression health accuracy, diagnostics and RC readiness. It is built on top of `v7.0.0` stable and is not the final v7.1 stable release.
 
 - ESP32-native ExpressionState parsing with mood / energy / attention / stress / accessory / motion / TTL / source.
 - Expression rendering isolation: active native expressions own the face layer, so eyes and mouth no longer overlap the legacy FaceEngine drawing.
 - Apple Music / Spotify only trigger Music expression when real playback is detected; paused/open-only states are explained in Timeline and the Automation page.
 - More distinct coding, music, night, network, thermal, OTA and idle-calm personalities.
 - Gentler motion: coding breathes and blinks like a cursor, music bounces lightly, night slow-blinks, and network alerts use stable corner cues instead of noisy flashing.
-- Expression Daily Health summarizes applied / skipped / suppressed / cleared expression behavior from the last hour.
-- Diagnostics export includes expression health and expression event snapshots for daily-use triage.
+- Expression Daily Health now uses structured expression events for applied / skipped / suppressed / cleared behavior from the last hour.
+- Diagnostics export includes structured expression health and expression event snapshots for daily-use triage.
 - First-stage native presets: coding, music, night, network error, thermal alert and OTA.
 - MQTT/Wi-Fi reconnect cleanup clears stale expression hints before the App sends the next mode hint.
 - Duplicate expression hints are ignored for a short window to reduce retained-command/replay artifacts.
@@ -341,7 +341,7 @@ This project is designed to run mainly on your own Mac and local network. Keep l
 A release may include source tag, release notes and a packaged macOS app zip if locally buildable.
 
 ```sh
-./tools/package_release.sh 7.1.0-alpha4
+./tools/package_release.sh 7.1.0-beta2
 ```
 
 ---

@@ -1,6 +1,6 @@
 # Known Limits
 
-Mac-ESP32 Console `v7.0.0` is the first daily stable release. `v7.1.0-beta1` starts Native Expression Engine work on top of that stable base. It intentionally keeps several boundaries.
+Mac-ESP32 Console `v7.0.0` is the first daily stable release. `v7.1.0-beta2` is Native Expression Engine daily behavior tuning on top of that stable base. It intentionally keeps several boundaries.
 
 ## Security
 
@@ -23,13 +23,15 @@ Mac-ESP32 Console `v7.0.0` is the first daily stable release. `v7.1.0-beta1` sta
 
 ## ESP32 Expression
 
-- `v7.1.0-beta1` adds first-stage native expression hints, isolated expression face rendering, reconnect cleanup and personality polish for Mac-context expression behavior.
-- This is still alpha: not every mood has a unique drawing.
+- `v7.1.0-beta2` keeps first-stage native expression hints, isolated expression face rendering, reconnect cleanup and personality polish for Mac-context expression behavior.
+- This is still beta daily-test work: not every mood has a unique drawing.
 - Motion effects are deliberately conservative for the 128x64 monochrome OLED.
 - Expression mainly affects the face scene and does not override complex bitmap/text scenes.
 - Reconnect cleanup is improved, but real-device observation is still recommended after Wi-Fi/MQTT interruptions.
 - Music and Calendar behavior depends on macOS permissions and whether Music/Spotify/Calendar data is actually available.
 - The existing FaceEngine remains intentionally conservative and is skipped only while an active native expression owns the face scene.
+- Expression Daily Health is runtime state and resets when the App restarts.
+- v7.1.0-beta2 prepares for rc1; it is not final v7.1 stable.
 
 ## Device Scope
 

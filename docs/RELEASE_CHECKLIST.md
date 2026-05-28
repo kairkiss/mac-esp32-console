@@ -30,7 +30,8 @@ Before publishing a release:
 26. Home shows one-hour Daily Health Summary.
 27. ESP32 expression accessory overlay is visible for at least music/code/wifi/heat/ota hints.
 28. Expression Daily Health shows applied / skipped / suppressed / cleared counts.
-29. Diagnostic package includes `expression_daily_health.json` and `expression_events.json`.
+29. Expression Daily Health is based on structured expression events, not only Timeline text matching.
+30. Diagnostic package includes `expression_daily_health.json` and structured `expression_events.json`.
 
 Required commands:
 
@@ -41,6 +42,6 @@ swift build
 cd ../..
 python3 nodered/make_flow_v6_lite.py
 ~/bin/arduino-cli compile --fqbn esp32:esp32:esp32 esp32/bkb_desk_pet_v6_lite
-./tools/package_release.sh 7.1.0-beta1 --dry-run
-./tools/package_release.sh 7.1.0-beta1 --force
+./tools/package_release.sh 7.1.0-beta2 --dry-run
+./tools/package_release.sh 7.1.0-beta2 --force
 ```
