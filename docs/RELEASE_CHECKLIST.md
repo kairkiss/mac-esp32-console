@@ -2,6 +2,8 @@
 
 Before publishing a release:
 
+Target for this checklist: `v7.1.0-rc1`.
+
 1. App displays the target release version.
 2. ESP32 `fw_version` displays the target release version.
 3. App starts without a “Where is Spotify?” prompt.
@@ -32,6 +34,11 @@ Before publishing a release:
 28. Expression Daily Health shows applied / skipped / suppressed / cleared counts.
 29. Expression Daily Health is based on structured expression events, not only Timeline text matching.
 30. Diagnostic package includes `expression_daily_health.json` and structured `expression_events.json`.
+31. Expression test presets work: Focus Code, Music Bounce, Night Sleepy, Wi-Fi Alert, Heat Alert, OTA Progress, Idle Calm, Calendar Quiet, Mac Stale and Clear Expression.
+32. Coding expression triggers from Codex / Terminal without overlap or OLED artifacts.
+33. Apple Music / Spotify open-but-not-playing is explained and does not trigger Music expression.
+34. Manual text and bitmap scenes are not covered by expression rendering.
+35. Reconnect cleanup leaves no stale expression residue.
 
 Required commands:
 
@@ -42,6 +49,6 @@ swift build
 cd ../..
 python3 nodered/make_flow_v6_lite.py
 ~/bin/arduino-cli compile --fqbn esp32:esp32:esp32 esp32/bkb_desk_pet_v6_lite
-./tools/package_release.sh 7.1.0-beta2 --dry-run
-./tools/package_release.sh 7.1.0-beta2 --force
+./tools/package_release.sh 7.1.0-rc1 --dry-run
+./tools/package_release.sh 7.1.0-rc1 --force
 ```

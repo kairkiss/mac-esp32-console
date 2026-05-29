@@ -4,7 +4,7 @@
 
 `v7.0.0` had an Expression Preview: the Mac App calculated an expression and ESP32 showed small overlay hints.
 
-`v7.1.0-beta2` tunes the Native Expression Engine after real daily beta1 use. ESP32 stores a structured expression hint, draws first-stage native face components, and reports enough state for the App to explain expression behavior over long-running use:
+`v7.1.0-rc1` is the release candidate for the Native Expression Engine line. ESP32 stores a structured expression hint, draws first-stage native face components, and reports enough state for the App to explain expression behavior over long-running use:
 
 - eyes
 - mouth
@@ -35,7 +35,7 @@ The App sends an expression hint through the existing device command path:
 }
 ```
 
-No new MQTT topic is required for beta2.
+No new MQTT topic is required for rc1.
 
 ## Supported Combinations
 
@@ -75,7 +75,7 @@ Expression only affects the face scene. It should not cover:
 
 ## Rendering Isolation
 
-`v7.1.0-beta2` changes expression rendering from overlay to face-layer ownership:
+`v7.1.0-rc1` changes expression rendering from overlay to face-layer ownership:
 
 - If expression is active and the current scene is `face`, ExpressionEngine clears the frame and draws the full native expression face.
 - The legacy FaceEngine is skipped for that frame, preventing overlapping eyes and mouth.
@@ -85,7 +85,7 @@ Expression only affects the face scene. It should not cover:
 
 ## Reconnect Cleanup
 
-`v7.1.0-beta2` clears stale expression state during reconnect-sensitive transitions:
+`v7.1.0-rc1` clears stale expression state during reconnect-sensitive transitions:
 
 - MQTT reconnect clears the current expression and reports `expression_reason = mqtt_reconnected`.
 - Wi-Fi disconnect, MQTT failure and Mac stale states clear normal expressions such as `code`, `music` and `moon`.
@@ -96,7 +96,7 @@ Expression only affects the face scene. It should not cover:
 
 ## Behavior System
 
-Beta2 keeps the reconnect cleanup and face-layer isolation, then improves daily-use visibility:
+RC1 keeps the reconnect cleanup, face-layer isolation and beta2 daily-use visibility:
 
 - Developer front apps trigger `focus/code/breathe`.
 - Active Now Playing triggers `happy/music/bounce`.
@@ -133,9 +133,9 @@ ESP32 reports:
 
 ## Known Limits
 
-- This is beta daily-test work and still uses the existing FaceEngine when no native expression owns the face layer.
+- This is release-candidate work and still uses the existing FaceEngine when no native expression owns the face layer.
 - Some motion effects are intentionally minimal.
 - Expression is single-device and single-face-scene oriented.
 - Complex Chinese and long text remain Mac-rendered bitmap scenes.
 - Expression Daily Health is App runtime state and resets when the App restarts.
-- v7.1.0-beta2 is RC preparation, not the final v7.1 stable release.
+- v7.1.0-rc1 is the release candidate, not the final v7.1 stable release.

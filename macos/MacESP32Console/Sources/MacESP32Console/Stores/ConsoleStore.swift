@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.1.0-beta2"
+    let appVersion = "v7.1.0-rc1"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }

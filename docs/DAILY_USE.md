@@ -62,7 +62,7 @@ Setup AP is for configuration only. Close it after use.
 
 ## Quiet Logs
 
-Log panels are not meant to be a live terminal. In v7.0.0 each page shows a compact log summary by default:
+Log panels are not meant to be a live terminal. In v7.1.0-rc1 each page shows a compact log summary by default:
 
 - total logs
 - warning count

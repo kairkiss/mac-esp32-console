@@ -1,6 +1,6 @@
 # Product Behavior
 
-Mac-ESP32 Console behaves as a desktop robot rather than a raw engineering panel. `v7.1.0-beta2` tunes the Native Expression Engine after real beta1 daily use on top of the stable v7.0.0 product baseline.
+Mac-ESP32 Console behaves as a desktop robot rather than a raw engineering panel. `v7.1.0-rc1` is the Native Expression Engine release candidate on top of the stable v7.0.0 product baseline.
 
 ## Priority
 
@@ -69,7 +69,7 @@ Expression decisions follow the same product rules:
 - music-open-but-paused is recorded as skipped/suppressed, not an error
 - if Music is playing but the expression is not applied, the App records whether it was blocked by cooldown, manual override, quiet hours or a higher-priority state
 - night expression is quiet, sleepy and slow-blinking
-- idle-calm expression is subtle blink/breathe/look-around and is monitored through structured Expression Daily Health during beta2.
+- idle-calm expression is subtle blink/breathe/look-around and is monitored through structured Expression Daily Health during rc1.
 - network, thermal and OTA expressions beat ordinary coding/music/night expressions
 - manual text and bitmap scenes remain in control while visible
 

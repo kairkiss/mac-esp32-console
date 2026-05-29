@@ -37,7 +37,7 @@ Every decision carries a reason. The Home page and diagnostics export use this r
 
 ## Expression Behavior
 
-In `v7.1.0-beta2`, the app computes and sends expression behavior from Mac context and orchestrator decisions. Beta2 keeps face-layer isolation and reconnect cleanup, then tunes daily behavior and improves structured health visibility for coding, music, night, network, OTA, thermal, calendar and idle-calm expression behavior:
+In `v7.1.0-rc1`, the app computes and sends expression behavior from Mac context and orchestrator decisions. RC1 keeps face-layer isolation, reconnect cleanup and structured health visibility for coding, music, night, network, OTA, thermal, calendar and idle-calm expression behavior:
 
 - mood
 - energy
@@ -91,7 +91,7 @@ The companion timeline records:
 
 This avoids mystery automation: the app can show why the OLED changed.
 
-## Expression Engine Beta
+## Expression Engine RC
 
 v7.1 keeps the existing FaceEngine intact and adds native expression layers driven by App expression hints:
 
@@ -110,4 +110,4 @@ Motion hints remain conservative:
 - `alert` draws a light warning frame.
 - `progress` draws a small progress line.
 
-This is beta daily-test Expression Engine work. It is designed to stay explainable and stable before becoming the final v7.1 Native Expression Engine stable release.
+This is release-candidate Expression Engine work. It is designed to stay explainable and stable before becoming the final v7.1 Native Expression Engine stable release.

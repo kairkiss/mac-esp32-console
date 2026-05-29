@@ -84,6 +84,7 @@ struct DiagnosticExportService {
         Recent error: \(companionState.lastError.isEmpty ? "none" : companionState.lastError)
         Latest timeline error: \(companionTimeline.first(where: { $0.severity == .error })?.detail ?? "none")
         Past hour: \(dailyHealthSummary)
+        Logs redacted: true
 
         This package contains local status snapshots only. Logs are redacted; secrets are not exported.
         """.write(to: folder.appendingPathComponent("README.txt"), atomically: true, encoding: .utf8)
@@ -109,11 +110,15 @@ struct DiagnosticExportService {
     }
 
     private func gitSHA() -> String {
+        let environmentRoot = ProcessInfo.processInfo.environment["MAC_ESP32_REPO_ROOT"]
         let candidates = [
+            environmentRoot,
             FileManager.default.currentDirectoryPath,
-            "/Users/blackmac/Documents/New project"
-        ]
-        for path in candidates {
+            Bundle.main.bundleURL.deletingLastPathComponent().path,
+            FileManager.default.homeDirectoryForCurrentUser.path
+        ].compactMap { $0 }.filter { !$0.isEmpty }
+        var seen = Set<String>()
+        for path in candidates where seen.insert(path).inserted {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
             process.arguments = ["rev-parse", "--short", "HEAD"]

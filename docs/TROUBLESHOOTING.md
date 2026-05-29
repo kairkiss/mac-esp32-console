@@ -76,8 +76,8 @@ Next step: close Setup AP from the Device page after configuration.
 
 ## Logs Look Too Quiet
 
-This is expected in v7.0.0. Page logs are collapsed by default and show only a summary. Click `显示最近 10 条` for the latest entries, or export full logs from the same panel.
+This is expected in v7.1.0-rc1. Page logs are collapsed by default and show only a summary. Click `显示最近 10 条` for the latest entries, or export full logs from the same panel.
 
 ## Log Export Contains Secrets
 
-It should not. v7.0.0 redacts obvious passwords, tokens, API keys and Authorization headers. If you find a secret in an exported diagnostic package, delete that package and treat it as sensitive.
+It should not. v7.1.0-rc1 redacts obvious passwords, tokens, API keys and Authorization headers. If you find a secret in an exported diagnostic package, delete that package and treat it as sensitive.

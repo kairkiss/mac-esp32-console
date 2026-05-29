@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/macos/MacESP32Console"
-RAW_VERSION="${1:-7.1.0-beta2}"
+RAW_VERSION="${1:-7.1.0-rc1}"
 VERSION="${RAW_VERSION#v}"
 VERSION_LABEL="v${VERSION}"
 shift || true
@@ -50,10 +50,10 @@ require_contains "$PROJECT/script/build_and_run.sh" 'APP_VERSION="${APP_VERSION:
 if [[ ! -f "$ROOT/docs/KNOWN_LIMITS.md" ]]; then
   warn "docs/KNOWN_LIMITS.md is missing"
 fi
-if [[ "$VERSION_LABEL" == "v7.1.0-beta2" && ! -f "$ROOT/docs/V7_1_BETA2_PLAN.md" ]]; then
-  warn "docs/V7_1_BETA2_PLAN.md is missing"
+if [[ "$VERSION_LABEL" == "v7.1.0-rc1" && ! -f "$ROOT/docs/V7_1_RC1_PLAN.md" ]]; then
+  warn "docs/V7_1_RC1_PLAN.md is missing"
 fi
-if [[ "$VERSION_LABEL" == "v7.1.0-beta2" && ! -f "$ROOT/docs/EXPRESSION_ENGINE_V7_1.md" ]]; then
+if [[ "$VERSION_LABEL" == "v7.1.0-rc1" && ! -f "$ROOT/docs/EXPRESSION_ENGINE_V7_1.md" ]]; then
   warn "docs/EXPRESSION_ENGINE_V7_1.md is missing"
 fi
 for required_doc in INSTALL.md FIRST_RUN.md DAILY_USE.md TROUBLESHOOTING.md RELEASE_CHECKLIST.md TELEGRAM.md SECURITY_NOTES.md OTA_UPDATE.md SHORTCUTS_INTEGRATION.md KNOWN_LIMITS.md; do
@@ -122,7 +122,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key>
   <string>$VERSION_LABEL</string>
   <key>CFBundleVersion</key>
-  <string>9202</string>
+  <string>9301</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSCalendarsUsageDescription</key>
@@ -140,7 +140,7 @@ PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 
 PLIST_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
 PLIST_BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
 [[ "$PLIST_VERSION" == "$VERSION_LABEL" ]] || { echo "Info.plist version mismatch: $PLIST_VERSION" >&2; exit 2; }
-[[ "$PLIST_BUILD" == "9202" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
+[[ "$PLIST_BUILD" == "9301" ]] || { echo "Info.plist build mismatch: $PLIST_BUILD" >&2; exit 2; }
 [[ "$PLIST_BUNDLE" == "$BUNDLE_ID" ]] || { echo "Info.plist bundle id mismatch: $PLIST_BUNDLE" >&2; exit 2; }
 
 SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -154,11 +154,11 @@ Git commit: ${SHA}
 
 ## Highlights
 
-- v7.1 Native Expression Engine daily behavior tuning beta on top of v7.0.0 stable.
+- v7.1 Native Expression Engine release candidate on top of v7.0.0 stable.
 - ESP32-native expression hints with mood, accessory, motion, TTL and source.
 - Expression rendering isolation so native eyes/mouth no longer overlap the legacy FaceEngine layer.
 - Clear Apple Music / Spotify behavior: active playback triggers music expression; paused/open-only states are explained instead of treated as errors.
-- Conservative daily behavior tuning for coding, music, night, network, thermal, OTA, calendar and idle-calm expression behavior.
+- Conservative daily behavior validation for coding, music, night, network, thermal, OTA, calendar and idle-calm expression behavior.
 - Device and Automation pages show expression personality, readable summary and TTL remaining.
 - Expression Daily Health now uses structured expression events instead of relying only on Timeline text matching.
 - Diagnostic exports include expression_daily_health.json and structured expression_events.json.
@@ -182,9 +182,9 @@ Git commit: ${SHA}
 
 See \`docs/KNOWN_LIMITS.md\`.
 
-## Upgrade from v7.1.0-beta1
+## Upgrade from v7.1.0-beta2
 
-v7.1.0-beta2 is a tuning build after two days of beta1 real-device use. Reinstall the app and update ESP32 firmware through USB or OTA if you want the more accurate Expression Daily Health and RC-preparation documentation. Use v7.0.0 if you need the current stable daily build.
+v7.1.0-rc1 is the release candidate after the beta2 daily behavior tuning build. Reinstall the app and update ESP32 firmware through USB or OTA if you want the RC documentation, diagnostics and version alignment. Use v7.0.0 if you need the current stable daily build.
 
 ## Verification
 
@@ -232,6 +232,9 @@ if [[ -f "$ROOT/docs/V7_1_BETA1_PLAN.md" ]]; then
 fi
 if [[ -f "$ROOT/docs/V7_1_BETA2_PLAN.md" ]]; then
   cp "$ROOT/docs/V7_1_BETA2_PLAN.md" "$PACKAGE/docs/"
+fi
+if [[ -f "$ROOT/docs/V7_1_RC1_PLAN.md" ]]; then
+  cp "$ROOT/docs/V7_1_RC1_PLAN.md" "$PACKAGE/docs/"
 fi
 
 rm -f "$ZIP"
