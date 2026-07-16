@@ -231,6 +231,16 @@ struct DeviceStatusSnapshot {
     var configApplyResult: String { petState["config_apply_result"] ?? "--" }
     var fallbackReason: String { petState["fallback_reason"] ?? "--" }
     var lastSuccessfulNetworkTransition: String { petState["last_successful_network_transition"] ?? "--" }
+    var wifiProfileCount: String { petState["wifi_profile_count"] ?? "--" }
+    var wifiProfileID: String { petState["wifi_profile_id"] ?? "--" }
+    var wifiProfileSelectionReason: String { petState["wifi_profile_selection_reason"] ?? "--" }
+    var candidateResult: String { petState["candidate_result"] ?? "--" }
+    var candidateError: String { petState["candidate_error"] ?? "--" }
+    var networkV2Phase: String { petState["network_v2_phase"] ?? onboardingState }
+    var brokerDiscoveryMethod: String { petState["broker_discovery_method"] ?? "--" }
+    var brokerInstance: String { petState["broker_instance"] ?? "--" }
+    var brokerAddress: String { petState["broker_address"] ?? "--" }
+    var bleProvisioning: String { petState["ble_provisioning"] ?? "--" }
     var screenOffReason: String { petState["screen_off_reason"] ?? "--" }
     var lastMacStateAgeMs: String { petState["last_mac_state_age_ms"] ?? "--" }
     var tempSeen: String { petState["temp_c_seen"] ?? "--" }

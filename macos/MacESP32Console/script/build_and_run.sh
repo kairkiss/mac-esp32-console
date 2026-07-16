@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 APP_NAME="Mac-esp32控制台"
 PRODUCT_NAME="MacESP32Console"
 BUNDLE_ID="com.biankai.macesp32console"
-APP_VERSION="${APP_VERSION:-v7.1.0-rc2}"
-BUILD_VERSION="${BUILD_VERSION:-9302}"
+APP_VERSION="${APP_VERSION:-v7.1.0-rc3-dev}"
+BUILD_VERSION="${BUILD_VERSION:-9303}"
 DIST_DIR="$PWD/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 DESKTOP_APP="$HOME/Desktop/$APP_NAME.app"
@@ -50,6 +50,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
   <string>用于在 OLED 上显示未来日程提醒。</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>用于发现 ESP32 配置热点、写入 Wi-Fi 配置并验证本地 MQTT 连接。</string>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>用于在不切换 Mac Wi-Fi 的情况下安全配置 ESP32 网络。</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>

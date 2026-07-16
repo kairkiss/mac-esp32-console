@@ -57,6 +57,27 @@ struct LocalNetworkService {
         }.value
     }
 
+    func stableBonjourHostname() async -> String {
+        await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/sbin/scutil")
+            process.arguments = ["--get", "LocalHostName"]
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = Pipe()
+            do {
+                try process.run()
+                process.waitUntilExit()
+                if process.terminationStatus == 0 {
+                    let name = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if !name.isEmpty { return "\(name).local" }
+                }
+            } catch {}
+            return ""
+        }.value
+    }
+
     private static func isUsable(address: String, interface: String) -> Bool {
         if address.hasPrefix("127.") || address.hasPrefix("169.254.") || address.hasPrefix("192.168.4.") {
             return false

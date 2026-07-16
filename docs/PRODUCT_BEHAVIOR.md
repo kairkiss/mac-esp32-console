@@ -1,5 +1,12 @@
 # Product Behavior
 
+## Network identity
+
+The companion treats Wi-Fi transport as a recoverable product state. BLE adds
+profiles without moving the Mac off its current network; the ESP32 selects saved
+profiles locally and discovers the broker through Bonjour. Setup AP is reserved
+for recovery. Network onboarding never counts an elapsed timeout as success.
+
 Mac-ESP32 Console behaves as a desktop robot rather than a raw engineering panel. `v7.1.0-rc2` adds product-oriented Wi-Fi migration and recovery to the Native Expression Engine release-candidate line on top of the stable v7.0.0 baseline.
 
 ## Priority

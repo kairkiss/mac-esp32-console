@@ -33,7 +33,7 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.1.0-rc2";
+const char* FW_VERSION = "v7.1.0-rc3-dev";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
@@ -131,6 +131,7 @@ public:
   String knownGoodPass = Config::WIFI_PASS;
   String knownGoodMqttHost = Config::MQTT_HOST;
   int knownGoodMqttPort = Config::MQTT_PORT;
+  String brokerHostname = "";
   String lastCandidateSsid = "";
   String lastApplyResult = "none";
   String lastApplyError = "";
@@ -143,6 +144,7 @@ public:
     knownGoodPass = prefs.getString("pass", Config::WIFI_PASS);
     knownGoodMqttHost = prefs.getString("mqtt", Config::MQTT_HOST);
     knownGoodMqttPort = prefs.getInt("port", Config::MQTT_PORT);
+    brokerHostname = prefs.getString("broker_host", "");
     if (knownGoodMqttHost.length() == 0) {
       knownGoodMqttHost = Config::MQTT_HOST;
       prefs.putString("mqtt", knownGoodMqttHost);
@@ -230,6 +232,27 @@ public:
 
   bool usingOpenNetwork() const {
     return wifiPass.length() == 0;
+  }
+
+  void rememberBroker(const String& host, int port, const String& stableHost = "") {
+    if (host.length()) {
+      mqttHost = host;
+      mqttPort = port;
+      knownGoodMqttHost = host;
+      knownGoodMqttPort = port;
+      prefs.putString("mqtt", host);
+      prefs.putInt("port", port);
+    }
+    if (stableHost.length()) {
+      brokerHostname = stableHost;
+      prefs.putString("broker_host", brokerHostname);
+    }
+  }
+
+  void retireLegacyPending() {
+    if (!pending) return;
+    clearCandidateKeys();
+    loadKnownGood();
   }
 
 private:
@@ -377,6 +400,8 @@ private:
     return s.length() <= 16 ? s : s.substring(0, 16);
   }
 };
+
+#include "NetworkArchitectureV2.h"
 
 // ========================= MacLink =========================
 class MacLink {
@@ -1393,9 +1418,11 @@ private:
 
   String portalStatusJson(NetworkConfig& cfg) {
     StaticJsonDocument<1536> doc;
+    StaticJsonDocument<512> v2;
+    deserializeJson(v2, networkV2StatusJson());
     doc["ok"] = true;
     doc["fw_version"] = Config::FW_VERSION;
-    doc["onboarding_state"] = onboardingState;
+    doc["onboarding_state"] = v2["phase"] | onboardingState;
     doc["portal_active"] = active;
     doc["portal_reason"] = reason;
     doc["portal_age_ms"] = ageMs();
@@ -1406,8 +1433,9 @@ private:
     doc["setup_ap_clients"] = WiFi.softAPgetStationNum();
     doc["setup_ap_http_reachable"] = true;
     doc["current_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : cfg.wifiSsid;
-    doc["candidate_ssid"] = cfg.pending ? cfg.wifiSsid : cfg.lastCandidateSsid;
-    doc["candidate_pending"] = cfg.pending;
+    doc["candidate_ssid"] = networkV2CandidateSsid();
+    doc["candidate_pending"] = networkV2CandidatePending();
+    doc["profile_count"] = v2["profile_count"] | 0;
     doc["wifi_connect_state"] = wifiConnectState;
     doc["wifi_status"] = wifiStatusName();
     doc["wifi_connected"] = WiFi.status() == WL_CONNECTED;
@@ -1415,6 +1443,9 @@ private:
     doc["last_wifi_error"] = lastWifiError.length() ? lastWifiError : cfg.lastApplyError;
     doc["mqtt_host"] = cfg.mqttHost;
     doc["mqtt_port"] = cfg.mqttPort;
+    doc["broker_discovery_method"] = v2["broker_method"] | "none";
+    doc["broker_instance"] = v2["broker_instance"] | "";
+    doc["broker_address"] = v2["broker_address"] | "";
     doc["mqtt_verification_state"] = mqttVerificationState;
     doc["config_apply_result"] = cfg.lastApplyResult == "pending" ? configApplyResult : cfg.lastApplyResult;
     doc["fallback_reason"] = fallbackReason;
@@ -1438,11 +1469,11 @@ private:
                     "<div class='row'><button class='secondary' onclick='scanWifi()'>扫描附近 Wi-Fi</button><button class='secondary' onclick='refreshStatus()'>刷新状态</button></div>"
                     "<label>Wi-Fi 密码</label><input id='pass' placeholder='输入新密码' type='password' autocomplete='new-password'>"
                     "<label><input id='open' type='checkbox' style='width:auto'> 这是无密码网络</label>"
-                    "<label>Mac MQTT 地址</label><input id='mqtt' value='" + htmlEscape(cfg.mqttHost) + "'>"
-                    "<label>MQTT 端口</label><input id='port' value='" + String(cfg.mqttPort) + "' inputmode='numeric'>"
+                    "<details><summary>高级 Broker 回退</summary><label>Mac MQTT 地址（可留空，优先 Bonjour）</label><input id='mqtt' value=''>"
+                    "<label>MQTT 端口</label><input id='port' value='" + String(cfg.mqttPort) + "' inputmode='numeric'></details>"
                     "<button onclick='submitConfig()'>更换 Wi-Fi</button><p id='status'>正在读取设备状态...</p>"
                     "<script>async function refreshStatus(){try{let r=await fetch('/status',{cache:'no-store'});let j=await r.json();document.getElementById('status').textContent='状态：'+j.onboarding_state+'\\nWi-Fi：'+j.wifi_connect_state+'\\nMQTT：'+j.mqtt_verification_state+'\\n结果：'+j.config_apply_result+(j.last_wifi_error?'\\n错误：'+j.last_wifi_error:'');}catch(e){document.getElementById('status').textContent='设备正在切换网络，请稍候...';}}"
-                    "async function scanWifi(){document.getElementById('status').textContent='正在扫描...';for(let i=0;i<8;i++){let r=await fetch('/scan',{cache:'no-store'});let j=await r.json();if(j.networks){let s=document.getElementById('ssid');s.innerHTML='';j.networks.forEach(n=>{let o=document.createElement('option');o.value=n.ssid;o.textContent=n.ssid+'  '+n.rssi+' dBm';s.appendChild(o)});break;}await new Promise(x=>setTimeout(x,700));}refreshStatus();}"
+                    "async function scanWifi(){document.getElementById('status').textContent='正在扫描...';for(let i=0;i<12;i++){let r=await fetch('/scan',{cache:'no-store'});let j=await r.json();if(!j.scanning&&j.networks){let s=document.getElementById('ssid');s.innerHTML='';j.networks.forEach(n=>{let o=document.createElement('option');o.value=n.ssid;o.textContent=n.ssid+'  '+n.rssi+' dBm';s.appendChild(o)});break;}await new Promise(x=>setTimeout(x,500));}refreshStatus();}"
                     "async function submitConfig(){let open=document.getElementById('open').checked;let body={ssid:document.getElementById('ssid').value,password:open?'':document.getElementById('pass').value,open_network:open,mqtt_host:document.getElementById('mqtt').value,mqtt_port:Number(document.getElementById('port').value)};if(!open&&!body.password){document.getElementById('status').textContent='请输入密码，或勾选无密码网络。';return;}document.getElementById('status').textContent='正在保存并验证...';let r=await fetch('/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.getElementById('status').textContent=await r.text();}"
                     "setInterval(refreshStatus,2000);refreshStatus();</script></div></body></html>";
       server.send(200, "text/html", html);
@@ -1455,36 +1486,8 @@ private:
     server.on("/scan", HTTP_GET, [this]() {
       touch();
       server.sendHeader("Access-Control-Allow-Origin", "*");
-      int count = WiFi.scanComplete();
-      if (count == WIFI_SCAN_RUNNING) {
-        server.send(202, "application/json", "{\"ok\":true,\"scanning\":true}");
-        return;
-      }
-      if (count == WIFI_SCAN_FAILED) {
-        WiFi.scanNetworks(true, true);
-        server.send(202, "application/json", "{\"ok\":true,\"scanning\":true}");
-        return;
-      }
-      DynamicJsonDocument doc(2048);
-      doc["ok"] = true;
-      JsonArray networks = doc.createNestedArray("networks");
-      int limit = min(count, 12);
-      for (int i = 0; i < limit; i++) {
-        if (WiFi.SSID(i).length() == 0) continue;
-        bool duplicate = false;
-        for (JsonObject existing : networks) {
-          if (String(existing["ssid"] | "") == WiFi.SSID(i)) { duplicate = true; break; }
-        }
-        if (duplicate) continue;
-        JsonObject item = networks.createNestedObject();
-        item["ssid"] = WiFi.SSID(i);
-        item["rssi"] = WiFi.RSSI(i);
-        item["secure"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
-      }
-      String out;
-      serializeJson(doc, out);
-      WiFi.scanDelete();
-      server.send(200, "application/json", out);
+      String out = networkV2ScanJson(true);
+      server.send(networkV2ScanInProgress() ? 202 : 200, "application/json", out);
     });
     server.on("/ota/status", HTTP_GET, [this]() {
       server.sendHeader("Access-Control-Allow-Origin", "*");
@@ -1607,9 +1610,9 @@ private:
       }
       ssid.trim();
       mqtt.trim();
-      if (ssid.length() == 0 || mqtt.length() == 0) {
+      if (ssid.length() == 0) {
         server.sendHeader("Access-Control-Allow-Origin", "*");
-        server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing_ssid_or_mqtt_host\"}");
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing_ssid\"}");
         return;
       }
       if (!openNetwork && (!passwordProvided || pass.length() == 0)) {
@@ -1617,14 +1620,14 @@ private:
         server.send(400, "application/json", "{\"ok\":false,\"error\":\"password_required_or_mark_open_network\"}");
         return;
       }
-      if (!cfg.stageCandidate(ssid, openNetwork ? String("") : pass, mqtt, port)) {
+      if (!networkV2StageCandidate(ssid, openNetwork ? String("") : pass, openNetwork, 50, "setup_ap")) {
         server.sendHeader("Access-Control-Allow-Origin", "*");
         server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid_network_config\"}");
         return;
       }
+      if (mqtt.length()) cfg.rememberBroker(mqtt, port);
       server.sendHeader("Access-Control-Allow-Origin", "*");
-      server.send(202, "application/json", "{\"ok\":true,\"accepted\":true,\"onboarding_state\":\"config_saved\",\"restarting\":true}");
-      scheduleNetworkApply(display, "portal_config");
+      server.send(202, "application/json", "{\"ok\":true,\"accepted\":true,\"onboarding_state\":\"candidate_verifying\",\"restarting\":false}");
     });
   }
 };
@@ -1639,10 +1642,14 @@ FanController fanController;
 SceneEngine sceneEngine;
 ScreenPolicy screenPolicy;
 ConfigPortal configPortal;
+WiFiProfileStore wifiProfiles;
+BrokerDiscovery brokerDiscovery;
+BLEProvisioningTransport bleProvisioning;
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
 
 const char* networkReason();
+String macLinkStatus();
 void publishPetState(bool retain);
 
 class ExpressionEngine {
@@ -1988,9 +1995,26 @@ private:
 };
 
 unsigned long lastMqttAttemptMs = 0;
+unsigned long brokerWaitStartedMs = 0;
 uint8_t mqttFailCount = 0;
+uint8_t mqttRediscoveryCount = 0;
 enum WiFiConnectPhase { WIFI_PHASE_IDLE, WIFI_PHASE_CONNECTING, WIFI_PHASE_CONNECTED };
 WiFiConnectPhase wifiConnectPhase = WIFI_PHASE_IDLE;
+enum NetworkScanPurpose { NETWORK_SCAN_NONE, NETWORK_SCAN_PROFILE_SELECTION, NETWORK_SCAN_PROVISIONING };
+NetworkScanPurpose networkScanPurpose = NETWORK_SCAN_NONE;
+String scannedSsid[16];
+int scannedRssi[16];
+bool scannedSecure[16];
+int scannedCount = 0;
+int profileAttemptOrder[WiFiProfileStore::MAX_PROFILES];
+int profileAttemptCount = 0;
+int profileAttemptPosition = 0;
+int currentProfileIndex = -1;
+bool attemptingCandidateProfile = false;
+String networkV2Phase = "boot";
+String networkV2Error = "";
+String networkV2LastTransition = "boot";
+String bleDataKind = "profiles";
 unsigned long wifiAttemptStartedMs = 0;
 unsigned long nextWifiAttemptMs = 0;
 uint8_t wifiAttemptCount = 0;
@@ -2007,6 +2031,150 @@ String lastCommandSource = "";
 unsigned long lastManualActionMs = 0;
 String lastNetworkReasonValue = "";
 String lastMacLinkValue = "";
+
+void selectCandidateForConnection();
+void requestProfileScan(NetworkScanPurpose purpose);
+
+bool networkV2CandidatePending() { return wifiProfiles.candidatePending; }
+String networkV2CandidateSsid() { return wifiProfiles.candidatePending ? wifiProfiles.candidate.ssid : String(""); }
+
+bool networkV2StageCandidate(const String& ssid, const String& password, bool open, int priority,
+                             const String& source, const String& profileId) {
+  if (!wifiProfiles.stageCandidate(ssid, password, open, priority, source, profileId)) return false;
+  selectCandidateForConnection();
+  return true;
+}
+
+String networkV2ScanJson(bool requestScan) {
+  if (requestScan && scannedCount == 0 && networkScanPurpose == NETWORK_SCAN_NONE) requestProfileScan(NETWORK_SCAN_PROVISIONING);
+  DynamicJsonDocument doc(1024);
+  doc["ok"] = true;
+  doc["scanning"] = networkScanPurpose != NETWORK_SCAN_NONE;
+  JsonArray networks = doc.createNestedArray("networks");
+  int limit = min(scannedCount, 8);
+  for (int i = 0; i < limit; i++) {
+    JsonObject item = networks.createNestedObject();
+    item["ssid"] = scannedSsid[i];
+    item["rssi"] = scannedRssi[i];
+    item["secure"] = scannedSecure[i];
+  }
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+String networkV2CompactScanJson() {
+  // BLE GATT values are capped at 512 bytes. Keep the browser endpoint verbose
+  // and use short keys for the encrypted BLE data characteristic.
+  DynamicJsonDocument doc(512);
+  doc["v"] = 2;
+  doc["g"] = networkScanPurpose != NETWORK_SCAN_NONE;
+  JsonArray networks = doc.createNestedArray("n");
+  int limit = min(scannedCount, 6);
+  for (int i = 0; i < limit; i++) {
+    JsonObject item = networks.createNestedObject();
+    item["s"] = scannedSsid[i];
+    item["r"] = scannedRssi[i];
+    item["q"] = scannedSecure[i];
+  }
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+bool networkV2ScanInProgress() { return networkScanPurpose != NETWORK_SCAN_NONE; }
+
+String networkV2StatusJson() {
+  StaticJsonDocument<512> doc;
+  doc["v"] = 2;
+  doc["id"] = Config::DEVICE_ID;
+  doc["fw"] = Config::FW_VERSION;
+  doc["phase"] = networkV2Phase;
+  doc["transport"] = "ble";
+  doc["session_id"] = bleProvisioning.sessionId;
+  doc["ble_connected"] = bleProvisioning.clientConnected;
+  doc["ble_authenticated"] = bleProvisioning.authenticated;
+  doc["profile_count"] = wifiProfiles.count();
+  doc["data_kind"] = bleDataKind;
+  doc["scan_in_progress"] = networkV2ScanInProgress();
+  doc["candidate_pending"] = wifiProfiles.candidatePending;
+  doc["current_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : "";
+  doc["wifi_connected"] = WiFi.status() == WL_CONNECTED;
+  doc["wifi_ip"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "";
+  doc["broker_method"] = brokerDiscovery.method;
+  doc["broker_instance"] = brokerDiscovery.instance;
+  doc["broker_address"] = brokerDiscovery.address;
+  doc["broker_port"] = brokerDiscovery.port;
+  doc["mqtt_connected"] = mqttClient.connected();
+  doc["mac_link"] = macLinkStatus();
+  doc["error"] = networkV2Error;
+  doc["candidate_ssid"] = networkV2CandidateSsid();
+  doc["candidate_result"] = wifiProfiles.lastCandidateResult;
+  String out;
+  serializeJson(doc, out);
+  return out;
+}
+
+String networkV2DataJson() {
+  if (bleDataKind == "networks") return networkV2CompactScanJson();
+  return wifiProfiles.publicJson();
+}
+
+bool networkV2ApplyProvisioningCommand(JsonDocument& doc, String& error) {
+  String action = doc["action"] | "";
+  if (action == "scan") {
+    bleDataKind = "networks";
+    requestProfileScan(NETWORK_SCAN_PROVISIONING);
+    return true;
+  }
+  if (action == "list_profiles") {
+    bleDataKind = "profiles";
+    return true;
+  }
+  if (action == "add_profile" || action == "update_profile") {
+    String ssid = doc["ssid"] | "";
+    String password = doc["password"] | "";
+    bool open = doc["open"] | false;
+    int priority = doc["priority"] | 50;
+    String profileId = doc["profile_id"] | "";
+    String brokerHostname = doc["broker_hostname"] | "";
+    if (!ssid.length() || (!open && !password.length())) {
+      error = "ssid_or_password_missing";
+      return false;
+    }
+    if (!wifiProfiles.stageCandidate(ssid, open ? String("") : password, open, priority, "ble", profileId)) {
+      error = wifiProfiles.count() >= WiFiProfileStore::MAX_PROFILES ? "profile_store_full" : "invalid_profile";
+      return false;
+    }
+    if (brokerHostname.length()) networkConfig.rememberBroker("", networkConfig.mqttPort, brokerHostname);
+    bleDataKind = "profiles";
+    selectCandidateForConnection();
+    return true;
+  }
+  if (action == "delete_profile") {
+    if (!wifiProfiles.remove(String(doc["profile_id"] | ""))) { error = "profile_not_found"; return false; }
+    bleDataKind = "profiles";
+    return true;
+  }
+  if (action == "set_enabled") {
+    if (!wifiProfiles.setEnabled(String(doc["profile_id"] | ""), doc["enabled"] | true)) { error = "profile_not_found"; return false; }
+    bleDataKind = "profiles";
+    return true;
+  }
+  if (action == "set_priority") {
+    if (!wifiProfiles.setPriority(String(doc["profile_id"] | ""), doc["priority"] | 50)) { error = "profile_not_found"; return false; }
+    bleDataKind = "profiles";
+    return true;
+  }
+  if (action == "cancel") {
+    if (wifiProfiles.candidatePending) wifiProfiles.rejectCandidate("cancelled_by_user");
+    networkV2Phase = "ble_provisioning";
+    networkV2Error = "cancelled_by_user";
+    return true;
+  }
+  error = "unknown_action";
+  return false;
+}
 
 String macLinkStatus() {
   return macLink.macAvailable() ? "ok" : (macLink.longOffline() ? "offline" : "stale");
@@ -2050,6 +2218,7 @@ void maintainExpressionConnectivityState() {
 // ========================= MQTT Bridge =========================
 const char* networkReason() {
   if (WiFi.status() != WL_CONNECTED) return "wifi_disconnected";
+  if (!brokerDiscovery.resolved()) return "broker_discovery";
   if (!mqttClient.connected()) return mqttFailCount > 0 ? "mqtt_failed" : "mqtt_disconnected";
   if (!macLink.macAvailable()) return macLink.longOffline() ? "mac_offline" : "mac_stale";
   return "ok";
@@ -2068,6 +2237,26 @@ void publishPetState(bool retain) {
   doc["ip"] = WiFi.localIP().toString();
   doc["rssi"] = WiFi.RSSI();
   doc["mqtt_host"] = networkConfig.mqttHost;
+  doc["wifi_profile_count"] = wifiProfiles.count();
+  doc["wifi_profile_id"] = wifiProfiles.activeProfileId;
+  doc["wifi_profile_selection_reason"] = wifiProfiles.selectionReason;
+  doc["wifi_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : "";
+  doc["candidate_ssid"] = networkV2CandidateSsid();
+  doc["candidate_pending"] = networkV2CandidatePending();
+  doc["candidate_result"] = wifiProfiles.lastCandidateResult;
+  doc["candidate_error"] = wifiProfiles.lastCandidateError;
+  doc["network_v2_phase"] = networkV2Phase;
+  doc["network_v2_error"] = networkV2Error;
+  doc["network_last_transition"] = networkV2LastTransition;
+  doc["broker_discovery_state"] = brokerDiscovery.state;
+  doc["broker_discovery_method"] = brokerDiscovery.method;
+  doc["broker_instance"] = brokerDiscovery.instance;
+  doc["broker_hostname"] = brokerDiscovery.hostname;
+  doc["broker_address"] = brokerDiscovery.address;
+  doc["broker_port"] = brokerDiscovery.port;
+  doc["ble_provisioning"] = bleProvisioning.active;
+  doc["ble_connected"] = bleProvisioning.clientConnected;
+  doc["ble_authenticated"] = bleProvisioning.authenticated;
   doc["network_reason"] = networkReason();
   doc["config_portal"] = configPortal.active;
   doc["config_ap"] = Config::CONFIG_AP_SSID;
@@ -2076,13 +2265,11 @@ void publishPetState(bool retain) {
   doc["config_portal_timeout_ms"] = configPortal.timeoutMs;
   doc["config_portal_remaining_ms"] = configPortal.remainingMs();
   doc["onboarding_state"] = configPortal.onboardingState;
-  doc["candidate_ssid"] = networkConfig.pending ? networkConfig.wifiSsid : networkConfig.lastCandidateSsid;
-  doc["candidate_pending"] = networkConfig.pending;
-  doc["wifi_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : networkConfig.wifiSsid;
+  doc["onboarding_state"] = networkV2Phase;
   doc["wifi_connect_state"] = configPortal.wifiConnectState;
   doc["last_wifi_error"] = configPortal.lastWifiError.length() ? configPortal.lastWifiError : networkConfig.lastApplyError;
   doc["mqtt_verification_state"] = configPortal.mqttVerificationState;
-  doc["config_apply_result"] = networkConfig.lastApplyResult == "pending" ? configPortal.configApplyResult : networkConfig.lastApplyResult;
+  doc["config_apply_result"] = wifiProfiles.lastCandidateResult;
   doc["fallback_reason"] = configPortal.fallbackReason;
   doc["last_successful_network_transition"] = networkConfig.lastSuccessfulTransition;
   doc["mac_link"] = macLink.macAvailable() ? "ok" : (macLink.longOffline() ? "offline" : "stale");
@@ -2127,6 +2314,26 @@ void publishTelemetry() {
   doc["ip"] = WiFi.localIP().toString();
   doc["rssi"] = WiFi.RSSI();
   doc["mqtt_host"] = networkConfig.mqttHost;
+  doc["wifi_profile_count"] = wifiProfiles.count();
+  doc["wifi_profile_id"] = wifiProfiles.activeProfileId;
+  doc["wifi_profile_selection_reason"] = wifiProfiles.selectionReason;
+  doc["wifi_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : "";
+  doc["candidate_ssid"] = networkV2CandidateSsid();
+  doc["candidate_pending"] = networkV2CandidatePending();
+  doc["candidate_result"] = wifiProfiles.lastCandidateResult;
+  doc["candidate_error"] = wifiProfiles.lastCandidateError;
+  doc["network_v2_phase"] = networkV2Phase;
+  doc["network_v2_error"] = networkV2Error;
+  doc["network_last_transition"] = networkV2LastTransition;
+  doc["broker_discovery_state"] = brokerDiscovery.state;
+  doc["broker_discovery_method"] = brokerDiscovery.method;
+  doc["broker_instance"] = brokerDiscovery.instance;
+  doc["broker_hostname"] = brokerDiscovery.hostname;
+  doc["broker_address"] = brokerDiscovery.address;
+  doc["broker_port"] = brokerDiscovery.port;
+  doc["ble_provisioning"] = bleProvisioning.active;
+  doc["ble_connected"] = bleProvisioning.clientConnected;
+  doc["ble_authenticated"] = bleProvisioning.authenticated;
   doc["network_reason"] = networkReason();
   doc["mqtt_connected"] = mqttClient.connected();
   doc["config_portal"] = configPortal.active;
@@ -2135,14 +2342,11 @@ void publishTelemetry() {
   doc["config_portal_age_ms"] = configPortal.ageMs();
   doc["config_portal_timeout_ms"] = configPortal.timeoutMs;
   doc["config_portal_remaining_ms"] = configPortal.remainingMs();
-  doc["onboarding_state"] = configPortal.onboardingState;
-  doc["candidate_ssid"] = networkConfig.pending ? networkConfig.wifiSsid : networkConfig.lastCandidateSsid;
-  doc["candidate_pending"] = networkConfig.pending;
-  doc["wifi_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : networkConfig.wifiSsid;
+  doc["onboarding_state"] = networkV2Phase;
   doc["wifi_connect_state"] = configPortal.wifiConnectState;
   doc["last_wifi_error"] = configPortal.lastWifiError.length() ? configPortal.lastWifiError : networkConfig.lastApplyError;
   doc["mqtt_verification_state"] = configPortal.mqttVerificationState;
-  doc["config_apply_result"] = networkConfig.lastApplyResult == "pending" ? configPortal.configApplyResult : networkConfig.lastApplyResult;
+  doc["config_apply_result"] = wifiProfiles.lastCandidateResult;
   doc["fallback_reason"] = configPortal.fallbackReason;
   doc["last_successful_network_transition"] = networkConfig.lastSuccessfulTransition;
   doc["mood"] = moodName(faceEngine.mood);
@@ -2283,6 +2487,15 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
     } else if (action == "config_portal_off") {
       configPortal.stop(display, true);
       publishPetState(true);
+    } else if (action == "ble_provisioning_on") {
+      bleProvisioning.begin(display, Config::DEVICE_ID, "app_command");
+      publishPetState(true);
+    } else if (action == "ble_provisioning_off") {
+      bleProvisioning.stopAdvertising();
+      publishPetState(true);
+    } else if (action == "profiles_rescan") {
+      requestProfileScan(NETWORK_SCAN_PROVISIONING);
+      publishPetState(true);
     } else if (action == "mode_hint") {
       String nextAccessory = String(doc["accessory"] | "none");
       bool critical = nextAccessory == "wifi" || nextAccessory == "network" || nextAccessory == "heat" || nextAccessory == "ota";
@@ -2309,9 +2522,9 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
     String mqttHost = doc["mqtt_host"] | "";
     int mqttPort = doc["mqtt_port"] | Config::MQTT_PORT;
     bool openNetwork = doc["open_network"] | false;
-    if (networkConfig.stageCandidate(ssid, openNetwork ? String("") : pass, mqttHost, mqttPort)) {
+    if (mqttHost.length()) networkConfig.rememberBroker(mqttHost, mqttPort);
+    if (networkV2StageCandidate(ssid, openNetwork ? String("") : pass, openNetwork, 50, "mqtt")) {
       configPortal.begin(networkConfig, display, "mqtt_config", 0);
-      configPortal.scheduleNetworkApply(display, "mqtt_config");
       publishPetState(true);
     }
   } else if (topic == "bkb/desk1/cmd/ota") {
@@ -2327,6 +2540,7 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
 }
 
 bool connectMqtt() {
+  if (!brokerDiscovery.resolved()) return false;
   String clientId = "bkb-desk-pet-v6-" + String((uint32_t)ESP.getEfuseMac(), HEX);
   Serial.printf("MQTT connecting to %s:%d\n", networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
   if (!mqttClient.connect(clientId.c_str(), "bkb/desk1/state/online", 0, true, "offline")) {
@@ -2335,20 +2549,28 @@ bool connectMqtt() {
     configPortal.markMqttFailure("mqtt_connect_failed_" + String(mqttClient.state()));
     display.setScreen(true);
     display.drawText("MQTT fail", networkConfig.mqttHost, String(networkConfig.mqttPort), "check Mac IP");
-    if (mqttFailCount >= 3) configPortal.begin(networkConfig, display, "mqtt_failed", networkConfig.pending ? 0 : Config::CONFIG_PORTAL_TIMEOUT_MS);
-    if (networkConfig.pending && mqttFailCount >= Config::PENDING_MQTT_MAX_ATTEMPTS) {
-      String failedHost = networkConfig.mqttHost;
-      networkConfig.rollbackCandidate("mqtt_verification_failed");
-      configPortal.markFallback("mqtt_verification_failed:" + failedHost);
-      mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
-      WiFi.disconnect(false, false);
-      wifiConnectPhase = WIFI_PHASE_IDLE;
-      wifiAttemptCount = 0;
-      nextWifiAttemptMs = millis() + 1000;
+    networkV2Phase = "mqtt_waiting";
+    networkV2Error = "mqtt_connect_failed_" + String(mqttClient.state());
+    if (mqttFailCount >= 3) {
+      // A cached address can become stale after the Mac changes networks.
+      // Re-run the Bonjour/stable-host discovery chain instead of retrying the
+      // same dead IP indefinitely. Wi-Fi profiles remain untouched.
+      mqttFailCount = 0;
+      mqttRediscoveryCount++;
+      brokerDiscovery.reset();
+      brokerDiscovery.begin(Config::DEVICE_ID);
+      brokerWaitStartedMs = millis();
+      networkV2Phase = "broker_rediscovery";
+      networkV2LastTransition = "mqtt_failed_broker_rediscovery";
+      if (!bleProvisioning.active) bleProvisioning.begin(display, Config::DEVICE_ID, "mqtt_failed");
+      if (mqttRediscoveryCount >= 3) {
+        configPortal.begin(networkConfig, display, "mqtt_failed", Config::CONFIG_PORTAL_TIMEOUT_MS);
+      }
     }
     return false;
   }
   mqttFailCount = 0;
+  mqttRediscoveryCount = 0;
   mqttClient.subscribe("bkb/desk1/mac/state");
   mqttClient.subscribe("bkb/desk1/mac/heartbeat");
   mqttClient.subscribe("bkb/desk1/pet/config");
@@ -2363,18 +2585,14 @@ bool connectMqtt() {
   mqttClient.subscribe("bkb/desk1/desired/face");
   mqttClient.subscribe("bkb/desk1/desired/display");
   configPortal.beginServer(networkConfig);
-  if (networkConfig.pending) {
-    String transition = networkConfig.wifiSsid + " -> " + WiFi.localIP().toString();
-    networkConfig.commitCandidate(transition);
-    configPortal.markComplete(networkConfig);
-  } else {
-    configPortal.mqttVerificationState = "connected";
-    if (configPortal.onboardingState == "verifying_mqtt") configPortal.onboardingState = "connected";
-  }
+  configPortal.mqttVerificationState = "connected";
+  configPortal.onboardingState = "maclink_waiting";
+  networkV2Phase = "maclink_waiting";
+  networkV2Error = "";
   expressionEngine.clear("mqtt_reconnected");
   companionModeHint = "normal";
   displaySourceHint = "face";
-  lastNetworkReasonValue = "ok";
+  lastNetworkReasonValue = networkReason();
   lastMacLinkValue = macLinkStatus();
   publishLegacyOnline("online");
   publishPetState(true);
@@ -2392,6 +2610,113 @@ String wifiFailureReason() {
   }
 }
 
+void requestProfileScan(NetworkScanPurpose purpose) {
+  if (networkScanPurpose != NETWORK_SCAN_NONE || WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;
+  networkScanPurpose = purpose;
+  scannedCount = 0;
+  WiFi.mode(configPortal.active ? WIFI_AP_STA : WIFI_STA);
+  WiFi.scanDelete();
+  WiFi.scanNetworks(true, true);
+  networkV2Phase = purpose == NETWORK_SCAN_PROFILE_SELECTION ? "scanning_profiles" : "ble_provisioning";
+  networkV2LastTransition = networkV2Phase;
+}
+
+void activateProfileForConnection(int index) {
+  if (index < 0 || index >= WiFiProfileStore::MAX_PROFILES || !wifiProfiles.profiles[index].valid()) return;
+  const WiFiProfile& profile = wifiProfiles.profiles[index];
+  currentProfileIndex = index;
+  attemptingCandidateProfile = false;
+  networkConfig.wifiSsid = profile.ssid;
+  networkConfig.wifiPass = profile.open ? String("") : profile.password;
+  wifiConnectPhase = WIFI_PHASE_IDLE;
+  wifiAttemptCount = 0;
+  nextWifiAttemptMs = millis();
+  networkV2Phase = "connecting_profile";
+  networkV2LastTransition = "selected_profile:" + profile.id;
+  networkV2Error = "";
+}
+
+void selectCandidateForConnection() {
+  if (!wifiProfiles.candidatePending || !wifiProfiles.candidate.valid()) return;
+  attemptingCandidateProfile = true;
+  currentProfileIndex = -1;
+  networkConfig.wifiSsid = wifiProfiles.candidate.ssid;
+  networkConfig.wifiPass = wifiProfiles.candidate.open ? String("") : wifiProfiles.candidate.password;
+  if (mqttClient.connected()) mqttClient.disconnect();
+  brokerDiscovery.reset();
+  WiFi.disconnect(false, false);
+  wifiConnectPhase = WIFI_PHASE_IDLE;
+  wifiAttemptCount = 0;
+  profileAttemptCount = 0;
+  profileAttemptPosition = 0;
+  networkScanPurpose = NETWORK_SCAN_NONE;
+  nextWifiAttemptMs = millis();
+  networkV2Phase = "candidate_verifying";
+  networkV2LastTransition = "candidate_submitted:" + wifiProfiles.candidate.id;
+  networkV2Error = "";
+  configPortal.onboardingState = "candidate_verifying";
+  configPortal.timeoutMs = 0;
+}
+
+void beginNetworkRecovery(const String& error) {
+  networkV2Phase = "all_profiles_failed";
+  networkV2Error = error;
+  networkV2LastTransition = "recovery:" + error;
+  configPortal.begin(networkConfig, display, "profile_recovery", 0);
+  if (!bleProvisioning.active) bleProvisioning.begin(display, Config::DEVICE_ID, "wifi_recovery");
+  if (networkScanPurpose == NETWORK_SCAN_NONE) requestProfileScan(NETWORK_SCAN_PROVISIONING);
+}
+
+bool processCompletedWiFiScan(unsigned long now) {
+  if (networkScanPurpose == NETWORK_SCAN_NONE) return false;
+  int result = WiFi.scanComplete();
+  if (result == WIFI_SCAN_RUNNING) return true;
+  NetworkScanPurpose completedPurpose = networkScanPurpose;
+  networkScanPurpose = NETWORK_SCAN_NONE;
+  scannedCount = 0;
+  if (result >= 0) {
+    for (int i = 0; i < result && scannedCount < 16; i++) {
+      String ssid = WiFi.SSID(i);
+      if (!ssid.length()) continue;
+      int existing = -1;
+      for (int j = 0; j < scannedCount; j++) if (scannedSsid[j] == ssid) existing = j;
+      if (existing >= 0) {
+        if (WiFi.RSSI(i) > scannedRssi[existing]) scannedRssi[existing] = WiFi.RSSI(i);
+        continue;
+      }
+      scannedSsid[scannedCount] = ssid;
+      scannedRssi[scannedCount] = WiFi.RSSI(i);
+      scannedSecure[scannedCount] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+      scannedCount++;
+    }
+  }
+  WiFi.scanDelete();
+  if (completedPurpose == NETWORK_SCAN_PROVISIONING) {
+    bleDataKind = "networks";
+    networkV2Phase = WiFi.status() == WL_CONNECTED ? networkV2Phase : "ble_provisioning";
+    bleProvisioning.refreshValues();
+    return true;
+  }
+  if (result < 0) {
+    beginNetworkRecovery("wifi_scan_failed");
+    return true;
+  }
+  profileAttemptCount = wifiProfiles.buildAttemptOrder(scannedSsid, scannedRssi, scannedCount,
+                                                        profileAttemptOrder, WiFiProfileStore::MAX_PROFILES);
+  profileAttemptPosition = 0;
+  if (profileAttemptCount == 0) {
+    beginNetworkRecovery(wifiProfiles.enabledCount() == 0 ? "no_enabled_profiles" : "no_saved_profile_in_range");
+    return true;
+  }
+  activateProfileForConnection(profileAttemptOrder[0]);
+  return true;
+}
+
+bool validDhcpAddress() {
+  String ip = WiFi.localIP().toString();
+  return ip.length() && ip != "0.0.0.0" && !ip.startsWith("169.254.");
+}
+
 void startWiFiAttempt(unsigned long now) {
   clearExpressionForReconnect("wifi_disconnected", false);
   WiFi.mode(configPortal.active ? WIFI_AP_STA : WIFI_STA);
@@ -2402,30 +2727,55 @@ void startWiFiAttempt(unsigned long now) {
   wifiAttemptStartedMs = now;
   wifiAttemptCount++;
   configPortal.markWiFiConnecting(networkConfig.wifiSsid);
+  networkV2Phase = attemptingCandidateProfile ? "candidate_verifying" : "connecting_profile";
   Serial.printf("WiFi async attempt %u to %s\n", wifiAttemptCount, networkConfig.wifiSsid.c_str());
   display.setScreen(true);
   display.drawText("Wi-Fi", "Connecting", networkConfig.wifiSsid, configPortal.active ? "AP stays online" : "");
 }
 
 void updateWiFi(unsigned long now) {
+  if (processCompletedWiFiScan(now)) return;
+
   if (WiFi.status() == WL_CONNECTED) {
+    if (!validDhcpAddress()) {
+      networkV2Phase = "dhcp_waiting";
+      if (now - wifiAttemptStartedMs < Config::WIFI_CONNECT_TIMEOUT_MS) return;
+      WiFi.disconnect(false, false);
+      wifiConnectPhase = WIFI_PHASE_CONNECTING;
+      networkV2Error = "dhcp_timeout";
+      return;
+    }
     if (wifiConnectPhase != WIFI_PHASE_CONNECTED) {
       wifiConnectPhase = WIFI_PHASE_CONNECTED;
       wifiAttemptCount = 0;
       lastWifiAttemptError = "";
+      if (attemptingCandidateProfile) {
+        currentProfileIndex = wifiProfiles.commitCandidate(WiFi.RSSI());
+        attemptingCandidateProfile = false;
+        networkV2LastTransition = "candidate_wifi_verified";
+      } else {
+        wifiProfiles.recordSuccess(currentProfileIndex, WiFi.RSSI(), "priority_rssi_recent_success");
+      }
       configPortal.markWiFiConnected(WiFi.localIP().toString());
       mqttFailCount = 0;
-      mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
+      mqttRediscoveryCount = 0;
+      networkV2Phase = "dhcp_ready";
+      networkV2Error = "";
+      brokerDiscovery.begin(Config::DEVICE_ID);
+      brokerWaitStartedMs = now;
       Serial.printf("WiFi OK ip=%s rssi=%d\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
-      display.drawText("Wi-Fi OK", WiFi.localIP().toString(), "Checking MQTT", "");
+      display.drawText("Wi-Fi OK", WiFi.localIP().toString(), "Finding Mac", "Bonjour");
     }
     return;
   }
 
   clearExpressionForReconnect("wifi_disconnected", false);
   if (wifiConnectPhase == WIFI_PHASE_CONNECTED) {
+    brokerDiscovery.reset();
+    if (mqttClient.connected()) mqttClient.disconnect();
     wifiConnectPhase = WIFI_PHASE_IDLE;
-    nextWifiAttemptMs = now + 1000;
+    requestProfileScan(NETWORK_SCAN_PROFILE_SELECTION);
+    return;
   }
 
   if (wifiConnectPhase == WIFI_PHASE_CONNECTING) {
@@ -2441,23 +2791,36 @@ void updateWiFi(unsigned long now) {
     configPortal.begin(networkConfig, display, networkConfig.pending ? "candidate_failed" : "wifi_failed", 0);
     display.drawText("Wi-Fi fail", lastWifiAttemptError, "Setup AP", Config::CONFIG_AP_SSID);
 
-    if (networkConfig.pending && wifiAttemptCount >= Config::PENDING_WIFI_MAX_ATTEMPTS) {
-      String failedSsid = networkConfig.wifiSsid;
-      networkConfig.rollbackCandidate(lastWifiAttemptError);
+    if (attemptingCandidateProfile && wifiAttemptCount >= Config::PENDING_WIFI_MAX_ATTEMPTS) {
+      String failedSsid = wifiProfiles.candidate.ssid;
+      wifiProfiles.rejectCandidate(lastWifiAttemptError);
+      attemptingCandidateProfile = false;
+      networkV2Error = lastWifiAttemptError;
       configPortal.markFallback(lastWifiAttemptError + ":" + failedSsid);
-      mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
       wifiAttemptCount = 0;
-      nextWifiAttemptMs = now + 1000;
+      requestProfileScan(NETWORK_SCAN_PROFILE_SELECTION);
       display.drawText("Config failed", lastWifiAttemptError, "AP kept", "try again");
       return;
     }
-
-    if (!networkConfig.pending) networkConfig.recordActiveFailure(lastWifiAttemptError);
-    nextWifiAttemptMs = now + (configPortal.active ? Config::WIFI_PORTAL_RETRY_MS : Config::WIFI_RETRY_MS);
+    if (!attemptingCandidateProfile) {
+      wifiProfiles.recordFailure(currentProfileIndex, lastWifiAttemptError);
+      profileAttemptPosition++;
+      if (profileAttemptPosition < profileAttemptCount) {
+        activateProfileForConnection(profileAttemptOrder[profileAttemptPosition]);
+        return;
+      }
+      beginNetworkRecovery(lastWifiAttemptError);
+      nextWifiAttemptMs = now + Config::WIFI_PORTAL_RETRY_MS;
+      return;
+    }
+    nextWifiAttemptMs = now + Config::WIFI_RETRY_MS;
     return;
   }
 
-  if ((long)(now - nextWifiAttemptMs) >= 0) startWiFiAttempt(now);
+  if ((long)(now - nextWifiAttemptMs) >= 0) {
+    if (attemptingCandidateProfile || currentProfileIndex >= 0) startWiFiAttempt(now);
+    else requestProfileScan(NETWORK_SCAN_PROFILE_SELECTION);
+  }
 }
 
 // ========================= Arduino lifecycle =========================
@@ -2472,29 +2835,63 @@ void setup() {
   runtimeConfig.begin();
   display.begin();
   fanController.begin();
+  wifiProfiles.begin(networkConfig.knownGoodSsid, networkConfig.knownGoodPass);
+  if (networkConfig.pending) {
+    wifiProfiles.stageCandidate(networkConfig.wifiSsid, networkConfig.wifiPass,
+                                networkConfig.wifiPass.length() == 0, 60, "rc2_pending_migration");
+    networkConfig.retireLegacyPending();
+  }
+  // WebServer::begin() requires the lwIP TCP/IP mailbox to exist. Network V2
+  // starts the recovery server before the first asynchronous profile attempt,
+  // so explicitly initialize the Wi-Fi stack first.
+  WiFi.mode(WIFI_STA);
+  configPortal.beginServer(networkConfig);
+  bleProvisioning.begin(display, Config::DEVICE_ID, "standby");
   mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
   mqttClient.setCallback(mqttCallback);
   mqttClient.setBufferSize(4096);
-  if (networkConfig.pending) {
-    configPortal.begin(networkConfig, display, "pending_config", 0);
-  }
+  if (wifiProfiles.candidatePending) selectCandidateForConnection();
+  else requestProfileScan(NETWORK_SCAN_PROFILE_SELECTION);
   nextWifiAttemptMs = millis();
 }
 
 void loop() {
   unsigned long now = millis();
   configPortal.loop(display);
+  bleProvisioning.loop(now);
   if (configPortal.otaActive) {
     return;
   }
 
   updateWiFi(now);
-  if (WiFi.status() == WL_CONNECTED && !mqttClient.connected() && now - lastMqttAttemptMs > 2500) {
+  if (WiFi.status() == WL_CONNECTED && !brokerDiscovery.resolved()) {
+    if (brokerDiscovery.loop(now, networkConfig.brokerHostname, networkConfig.knownGoodMqttHost,
+                             networkConfig.knownGoodMqttPort)) {
+      networkConfig.rememberBroker(brokerDiscovery.address, brokerDiscovery.port, brokerDiscovery.hostname);
+      mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
+      networkV2Phase = "mqtt_waiting";
+      networkV2LastTransition = "broker_resolved:" + brokerDiscovery.method;
+    }
+    if (!brokerDiscovery.resolved() && brokerWaitStartedMs && now - brokerWaitStartedMs >= 30000UL && !bleProvisioning.active) {
+      bleProvisioning.begin(display, Config::DEVICE_ID, "broker_unavailable");
+    }
+  }
+  if (WiFi.status() == WL_CONNECTED && brokerDiscovery.resolved() && !mqttClient.connected() && now - lastMqttAttemptMs > 2500) {
     lastMqttAttemptMs = now;
     connectMqtt();
   }
   if (mqttClient.connected()) mqttClient.loop();
   maintainExpressionConnectivityState();
+
+  if (mqttClient.connected() && macLink.macAvailable() && networkV2Phase != "completed") {
+    networkV2Phase = "completed";
+    networkV2Error = "";
+    networkV2LastTransition = "wifi_mqtt_maclink_verified";
+    wifiProfiles.markNetworkComplete(networkV2LastTransition);
+    configPortal.markComplete(networkConfig);
+    publishPetState(true);
+    bleProvisioning.scheduleStopAfterCompletion();
+  }
 
   if (mqttClient.connected() && !macLink.macAvailable() && now - lastNetworkHintMs >= 15000) {
     lastNetworkHintMs = now;

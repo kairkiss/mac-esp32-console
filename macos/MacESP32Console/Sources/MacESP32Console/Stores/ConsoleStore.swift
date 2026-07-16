@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.1.0-rc2"
+    let appVersion = "v7.1.0-rc3-dev"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -52,6 +52,7 @@ final class ConsoleStore: ObservableObject {
     @Published var isDeviceBusy = false
     @Published var autoUpdateMQTTHost = false { didSet { savePreference(autoUpdateMQTTHost, for: "autoUpdateMQTTHost") } }
     @Published var currentMacIPHint = ""
+    @Published var currentMacSSID = "--"
     @Published var macIPCandidates: [LocalIPv4Candidate] = []
     @Published var onboardingPhase: NetworkOnboardingPhase = .idle
     @Published var onboardingMessage = "点击检查，App 会自动选择在线写入或设备热点。"
@@ -60,6 +61,7 @@ final class ConsoleStore: ObservableObject {
     @Published var networkTransitionEvents: [NetworkTransitionEvent] = []
     @Published var openWiFiNetwork = false
     @Published var autoJoinTargetWiFi = true { didSet { savePreference(autoJoinTargetWiFi, for: "autoJoinTargetWiFi") } }
+    let bleProvisioningService = BLEProvisioningService()
     @Published var otaStatus = OTAStatusSnapshot.empty
     @Published var otaSelectedFile: URL?
     @Published var otaProgress = 0.0
@@ -128,6 +130,9 @@ final class ConsoleStore: ObservableObject {
         automationMusicEnabled = defaults.object(forKey: "automationMusicEnabled") as? Bool ?? automationMusicEnabled
         automationCalendarEnabled = defaults.object(forKey: "automationCalendarEnabled") as? Bool ?? automationCalendarEnabled
         automationNightEnabled = defaults.object(forKey: "automationNightEnabled") as? Bool ?? automationNightEnabled
+        bleProvisioningService.eventHandler = { [weak self] title, detail, success in
+            self?.recordNetworkTransition(success ? .detecting : .failed, title: title, detail: detail, success: success)
+        }
         automationNetworkEnabled = defaults.object(forKey: "automationNetworkEnabled") as? Bool ?? automationNetworkEnabled
         bitmap = OLEDRenderer.render(text: text, style: style)
         isRestoringPreferences = false
@@ -352,6 +357,91 @@ final class ConsoleStore: ObservableObject {
     func startConfigPortal() async {
         await sendDeviceAction("config_portal", label: "Config portal", timeoutMs: 600_000, kind: .deviceAction)
         recordNetworkTransition(.portalRequired, title: "已请求开启配置热点", detail: "在线设备将开放 10 分钟 Setup AP")
+    }
+
+    func startBLEOnboarding() async {
+        onboardingPhase = .detecting
+        onboardingMessage = "Mac 会保持当前 Wi-Fi，正在通过蓝牙查找设备。"
+        if deviceStatus.online {
+            try? await NodeRedClient(baseURL: nodeRedURL).sendDeviceAction("ble_provisioning_on")
+        }
+        currentMacSSID = await networkOnboardingService.currentSSID() ?? "无法读取"
+        bleProvisioningService.startDiscovery()
+        recordNetworkTransition(.detecting, title: "启动 BLE 配网", detail: "Mac 保持当前网络，Setup AP 仅作为兜底")
+    }
+
+    func connectBLEDevice(_ id: UUID) {
+        bleProvisioningService.connect(to: id)
+        onboardingMessage = "正在连接设备。首次安全写入时，请输入 OLED 显示的六位配对码。"
+    }
+
+    func scanWiFiOverBLE() async {
+        do {
+            try await bleProvisioningService.requestScan()
+            onboardingMessage = "ESP32 正在扫描附近 Wi-Fi；Mac 仍保持当前网络。"
+        } catch {
+            onboardingMessage = "BLE 扫描未完成：\(error.localizedDescription)"
+            recordNetworkTransition(.failed, title: "BLE Wi-Fi 扫描失败", detail: error.localizedDescription, success: false)
+        }
+    }
+
+    func submitBLEProfile() async {
+        let ssid = wifiSSID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ssid.isEmpty else {
+            onboardingMessage = "请先选择或输入 Wi-Fi 名称。"
+            return
+        }
+        guard openWiFiNetwork || !wifiPassword.isEmpty else {
+            onboardingMessage = "请输入 Wi-Fi 密码；无密码网络请勾选开放网络。"
+            return
+        }
+        let stableHost = await LocalNetworkService().stableBonjourHostname()
+        do {
+            onboardingPhase = .submitting
+            onboardingMessage = "正在通过加密 BLE 通道写入候选网络。密码不会进入日志。"
+            try await bleProvisioningService.submitProfile(
+                ssid: ssid,
+                password: wifiPassword,
+                open: openWiFiNetwork,
+                priority: 60,
+                brokerHostname: stableHost
+            )
+            onboardingPhase = .verifyingWiFi
+            onboardingMessage = "设备正在验证 Wi-Fi、Bonjour、MQTT 和 MacLink。只有全部通过才会显示完成。"
+            recordNetworkTransition(.submitting, title: "BLE 候选网络已提交", detail: "SSID: \(ssid) · Broker: \(stableHost.isEmpty ? "Bonjour service" : stableHost)")
+        } catch {
+            onboardingPhase = .failed
+            onboardingMessage = "安全写入未完成：\(error.localizedDescription)"
+            recordNetworkTransition(.failed, title: "BLE 配网失败", detail: error.localizedDescription, success: false)
+        }
+    }
+
+    func selectBLENetwork(_ network: NearbyWiFiNetwork) {
+        selectNearbyWiFi(network)
+    }
+
+    func refreshBLEProfiles() async {
+        do { try await bleProvisioningService.requestProfiles() }
+        catch { recordNetworkTransition(.failed, title: "读取 Wi-Fi Profile 失败", detail: error.localizedDescription, success: false) }
+    }
+
+    func toggleBLEProfile(_ profile: BLEWiFiProfile) async {
+        do { try await bleProvisioningService.setProfile(profile.id, enabled: !profile.enabled) }
+        catch { recordNetworkTransition(.failed, title: "更新 Profile 失败", detail: error.localizedDescription, success: false) }
+    }
+
+    func adjustBLEProfilePriority(_ profile: BLEWiFiProfile, delta: Int) async {
+        do { try await bleProvisioningService.setProfilePriority(profile.id, priority: profile.priority + delta) }
+        catch { recordNetworkTransition(.failed, title: "更新 Profile 优先级失败", detail: error.localizedDescription, success: false) }
+    }
+
+    func deleteBLEProfile(_ profile: BLEWiFiProfile) async {
+        do {
+            try await bleProvisioningService.deleteProfile(profile.id)
+            recordNetworkTransition(.detecting, title: "已删除 Wi-Fi Profile", detail: profile.ssid)
+        } catch {
+            recordNetworkTransition(.failed, title: "删除 Profile 失败", detail: error.localizedDescription, success: false)
+        }
     }
 
     func stopConfigPortal() async {
@@ -762,7 +852,10 @@ final class ConsoleStore: ObservableObject {
                 onboardingPhase: onboardingPhase,
                 onboardingMessage: onboardingMessage,
                 portalStatus: portalStatus,
-                networkTransitionEvents: networkTransitionEvents
+                networkTransitionEvents: networkTransitionEvents,
+                bleStatus: bleProvisioningService.status,
+                wifiProfiles: bleProvisioningService.profiles,
+                nearbyNetworks: bleProvisioningService.networks
             )
             log("Diagnostic package exported", detail: url.path, category: .diagnostics, level: .success)
         } catch {
