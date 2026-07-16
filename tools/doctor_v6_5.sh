@@ -16,7 +16,7 @@ need_cmd() {
   fi
 }
 
-print "[doctor] Mac-esp32 控制台 v6.5"
+print "[doctor] Mac-esp32 控制台 runtime compatibility checks"
 
 need_cmd node
 need_cmd node-red

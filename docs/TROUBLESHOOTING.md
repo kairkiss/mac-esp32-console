@@ -1,5 +1,26 @@
 # Troubleshooting
 
+## Network V2 provisioning
+
+- **No BLE device:** ensure the ESP32 runs `v7.1.0-rc3-dev`, Bluetooth is on,
+  and macOS has granted Bluetooth permission. If the device is currently online,
+  **查找设备** first asks it to advertise.
+- **Pairing rejected:** compare the macOS prompt with the six-digit OLED code,
+  then reconnect. Password writes require an authenticated encrypted link.
+- **Wi-Fi connected, MQTT waiting:** run `./tools/doctor.sh`, confirm Mosquitto,
+  and reinstall the Bonjour helper with `./tools/install_bonjour_runtime.sh`.
+- **Bonjour failed:** inspect `broker_discovery_method`; the device may use a
+  stable hostname or last-known IP fallback. This is not reported as Bonjour
+  success.
+- **Wrong password:** the candidate fails without deleting existing profiles.
+  Reconnect over BLE and update the same SSID.
+- **BLE unavailable:** use `MacESP32-Setup` and `http://192.168.4.1` once as the
+  recovery path.
+
+Do not switch networks merely to test while an active remote/Codex session
+depends on the Mac connection. Complete the real A-M matrix in a controlled
+local session.
+
 ## ESP32 Offline
 
 Current state: device does not publish `pet/state`.

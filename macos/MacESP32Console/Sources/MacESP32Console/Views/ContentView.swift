@@ -745,9 +745,21 @@ private struct WizardNodeRedStep: View {
 
 private struct NetworkOnboardingPanel: View {
     @ObservedObject var store: ConsoleStore
+    @ObservedObject private var ble: BLEProvisioningService
+    @State private var revealPassword = false
+
+    init(store: ConsoleStore) {
+        self.store = store
+        _ble = ObservedObject(wrappedValue: store.bleProvisioningService)
+    }
+
+    private var displayedNetworks: [NearbyWiFiNetwork] {
+        ble.networks.isEmpty ? store.nearbyWiFiNetworks : ble.networks
+    }
 
     private var isWorking: Bool {
-        store.onboardingPhase.isWorking || store.isDeviceBusy || store.isRepairingConnection
+        store.onboardingPhase.isWorking || store.isDeviceBusy || store.isRepairingConnection ||
+            [.connecting, .discovering, .submitting].contains(ble.state)
     }
 
     var body: some View {
@@ -769,18 +781,118 @@ private struct NetworkOnboardingPanel: View {
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
                 DeviceFact(title: "ESP32", value: store.deviceStatus.online ? "在线" : "等待恢复")
-                DeviceFact(title: "设备网络", value: store.deviceStatus.networkReason)
-                DeviceFact(title: "Setup AP", value: store.portalStatus?.remainingLabel ?? (store.deviceStatus.configPortal == "true" ? store.deviceStatus.configPortalRemainingLabel : "未连接"))
-                DeviceFact(title: "Mac 地址", value: store.macMqttHost)
+                DeviceFact(title: "BLE 配网", value: ble.state.title)
+                DeviceFact(title: "设备阶段", value: ble.status?.phase ?? store.deviceStatus.networkV2Phase)
+                DeviceFact(title: "Mac Broker", value: ble.status?.brokerMethod ?? store.deviceStatus.brokerDiscoveryMethod)
+            }
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Label("蓝牙安全配网", systemImage: "antenna.radiowaves.left.and.right")
+                            .font(.headline)
+                        Spacer()
+                        StatusPill(text: ble.state.title, isOn: ble.state == .ready || ble.state == .verifying || ble.state == .completed)
+                    }
+                    Text("Mac 保持当前 Wi-Fi。ESP32 扫描并验证新网络；首次写入时，请输入 OLED 显示的六位配对码。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("Mac 当前 Wi-Fi：\(store.currentMacSSID)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await store.startBLEOnboarding() }
+                        } label: {
+                            Label("查找设备", systemImage: "dot.radiowaves.left.and.right")
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        if ble.state == .ready || ble.state == .verifying || ble.state == .completed {
+                            Button {
+                                Task { await store.scanWiFiOverBLE() }
+                            } label: {
+                                Label("扫描附近 Wi-Fi", systemImage: "wifi")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+
+                    if !ble.devices.isEmpty, ble.state == .scanning || ble.state == .connecting {
+                        ForEach(ble.devices) { device in
+                            Button {
+                                store.connectBLEDevice(device.id)
+                            } label: {
+                                HStack {
+                                    Image(systemName: "cpu")
+                                    Text(device.name)
+                                    Spacer()
+                                    Text("\(device.rssi) dBm")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+
+                    if let status = ble.status {
+                        Text(status.progressLabel)
+                            .font(.callout)
+                        Text("SSID \(status.currentSSID.isEmpty ? "--" : status.currentSSID) · IP \(status.wifiIP.isEmpty ? "--" : status.wifiIP) · MQTT \(status.mqttConnected ? "已连接" : "等待") · MacLink \(status.macLink)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if !ble.profiles.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("已保存网络（密码不会显示）")
+                                .font(.caption.bold())
+                            ForEach(ble.profiles) { profile in
+                                HStack {
+                                    Image(systemName: profile.active ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(profile.active ? Color.green : Color.secondary)
+                                    Text(profile.ssid)
+                                    Spacer()
+                                    Text("优先级 \(profile.priority)")
+                                        .foregroundStyle(.secondary)
+                                    Button {
+                                        Task { await store.adjustBLEProfilePriority(profile, delta: 10) }
+                                    } label: {
+                                        Image(systemName: "arrow.up")
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("提高优先级")
+                                    Button {
+                                        Task { await store.toggleBLEProfile(profile) }
+                                    } label: {
+                                        Image(systemName: profile.enabled ? "pause.circle" : "play.circle")
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(profile.enabled ? "停用" : "启用")
+                                    Button(role: .destructive) {
+                                        Task { await store.deleteBLEProfile(profile) }
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("删除")
+                                }
+                                .font(.caption)
+                            }
+                        }
+                    }
+                }
+                .padding(4)
             }
 
             HStack(spacing: 10) {
                 TextField("新 Wi-Fi 名称", text: $store.wifiSSID)
                     .textFieldStyle(.roundedBorder)
-                if !store.nearbyWiFiNetworks.isEmpty {
+                if !displayedNetworks.isEmpty {
                     Menu {
-                        ForEach(store.nearbyWiFiNetworks) { network in
-                            Button(network.label) { store.selectNearbyWiFi(network) }
+                        ForEach(displayedNetworks) { network in
+                            Button(network.label) { store.selectBLENetwork(network) }
                         }
                     } label: {
                         Label("附近 Wi-Fi", systemImage: "wifi")
@@ -789,69 +901,51 @@ private struct NetworkOnboardingPanel: View {
                 }
             }
 
-            SecureField(store.openWiFiNetwork ? "开放网络无需密码" : "新 Wi-Fi 密码", text: $store.wifiPassword)
-                .textFieldStyle(.roundedBorder)
-                .disabled(store.openWiFiNetwork)
+            HStack {
+                if revealPassword {
+                    TextField(store.openWiFiNetwork ? "开放网络无需密码" : "新 Wi-Fi 密码", text: $store.wifiPassword)
+                        .textFieldStyle(.roundedBorder)
+                } else {
+                    SecureField(store.openWiFiNetwork ? "开放网络无需密码" : "新 Wi-Fi 密码", text: $store.wifiPassword)
+                        .textFieldStyle(.roundedBorder)
+                }
+                Button {
+                    revealPassword.toggle()
+                } label: {
+                    Image(systemName: revealPassword ? "eye.slash" : "eye")
+                }
+                .buttonStyle(.borderless)
+                .help(revealPassword ? "隐藏密码" : "显示密码")
+            }
+            .disabled(store.openWiFiNetwork)
             Toggle("这是无密码开放网络", isOn: $store.openWiFiNetwork)
                 .toggleStyle(.checkbox)
 
-            if !store.macIPCandidates.isEmpty {
-                Picker("Mac 连接地址", selection: $store.macMqttHost) {
-                    ForEach(store.macIPCandidates) { candidate in
-                        Text(candidate.label).tag(candidate.address)
-                    }
-                }
-                .pickerStyle(.menu)
-                Text("App 已排除 127.0.0.1、设备热点、VPN 和虚拟网卡；普通换网无需理解 MQTT_HOST。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 10) {
-                Button {
-                    Task { await store.prepareNetworkOnboarding() }
-                } label: {
-                    Label("检查连接", systemImage: "wave.3.right.circle")
-                }
-                .buttonStyle(.bordered)
-
-                if store.onboardingPhase == .portalRequired || (!store.deviceStatus.online && store.portalStatus == nil) {
-                    Button {
-                        Task { await store.connectSetupAP() }
-                    } label: {
-                        Label("连接设备热点", systemImage: "wifi")
-                    }
-                    .buttonStyle(.bordered)
-                }
-
-                if store.portalStatus != nil {
-                    Button {
-                        Task { await store.scanNearbyWiFi() }
-                    } label: {
-                        Label("扫描 Wi-Fi", systemImage: "magnifyingglass")
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-            .disabled(isWorking)
-
             Button {
-                Task { await store.migrateNetwork() }
+                Task { await store.submitBLEProfile() }
             } label: {
                 HStack {
                     if isWorking { ProgressView().controlSize(.small) }
-                    Label("更换 Wi-Fi", systemImage: "arrow.triangle.swap")
+                    Label("安全写入并验证", systemImage: "lock.shield")
                     Spacer()
                 }
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(isWorking || store.wifiSSID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(isWorking || ![.ready, .verifying, .completed].contains(ble.state) || store.wifiSSID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-            DisclosureGroup("高级选项") {
+            DisclosureGroup("高级与 Setup AP 恢复") {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("提交后让 Mac 自动连接目标 Wi-Fi", isOn: $store.autoJoinTargetWiFi)
+                    Text("仅在 BLE 不可用或旧固件排障时使用。下面的热点流程可能让 Mac 暂时离开当前网络。")
+                        .foregroundStyle(.orange)
+                    Toggle("旧流程：允许 Mac 自动切换 Wi-Fi", isOn: $store.autoJoinTargetWiFi)
                         .toggleStyle(.checkbox)
+                    HStack(spacing: 10) {
+                        Button("检查旧连接路径") { Task { await store.prepareNetworkOnboarding() } }
+                        Button("连接设备热点") { Task { await store.connectSetupAP() } }
+                        Button("热点扫描") { Task { await store.scanNearbyWiFi() } }
+                    }
+                    .buttonStyle(.bordered)
                     TextField("Setup Portal URL", text: $store.configPortalURL)
                         .textFieldStyle(.roundedBorder)
                     HStack {

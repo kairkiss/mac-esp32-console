@@ -1,5 +1,17 @@
 # Install
 
+## Bonjour broker discovery
+
+Network V2 requires the Mac runtime to publish the local MQTT broker:
+
+```sh
+./tools/install_bonjour_runtime.sh
+```
+
+`./tools/deploy_runtime.sh` also installs this helper. Check it with
+`./tools/doctor.sh`. This does not expose MQTT to the internet; keep Mosquitto,
+Node-RED, OTA and provisioning on a trusted local network.
+
 ## What You Need
 
 - macOS 13 or newer

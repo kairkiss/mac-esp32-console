@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 struct DiagnosticExportService {
@@ -29,7 +30,10 @@ struct DiagnosticExportService {
         onboardingPhase: NetworkOnboardingPhase,
         onboardingMessage: String,
         portalStatus: SetupPortalStatus?,
-        networkTransitionEvents: [NetworkTransitionEvent]
+        networkTransitionEvents: [NetworkTransitionEvent],
+        bleStatus: BLEProvisioningStatus?,
+        wifiProfiles: [BLEWiFiProfile],
+        nearbyNetworks: [NearbyWiFiNetwork]
     ) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -74,6 +78,38 @@ struct DiagnosticExportService {
             ]
         ], to: folder.appendingPathComponent("network_onboarding.json"))
         try writeJSON(["events": networkTransitionEvents.map(\.dictionary)], to: folder.appendingPathComponent("network_transition_events.json"))
+        try writeJSON([
+            "profile_count": wifiProfiles.count,
+            "profiles": wifiProfiles.map { profile in
+                [
+                    "profile_id": profile.id,
+                    "ssid": profile.ssid,
+                    "open": profile.open,
+                    "enabled": profile.enabled,
+                    "priority": profile.priority,
+                    "active": profile.active
+                ] as [String: Any]
+            },
+            "redacted": true
+        ], to: folder.appendingPathComponent("network_profiles.json"))
+        try writeJSON(networkState(deviceStatus, bleStatus), to: folder.appendingPathComponent("network_state.json"))
+        try writeJSON(provisioningSession(bleStatus), to: folder.appendingPathComponent("provisioning_session.json"))
+        try writeJSON(brokerDiscovery(deviceStatus, bleStatus), to: folder.appendingPathComponent("broker_discovery.json"))
+        try writeJSON([
+            "state": bleStatus?.phase ?? "not_connected",
+            "transport": bleStatus?.transport ?? "ble",
+            "authenticated": bleStatus?.bleAuthenticated ?? false,
+            "profile_count": wifiProfiles.count,
+            "visible_network_count": nearbyNetworks.count,
+            "contains_passwords": false
+        ], to: folder.appendingPathComponent("ble_provisioning.json"))
+        try writeJSON(portalStatus?.dictionary ?? ["available": false], to: folder.appendingPathComponent("setup_ap_status.json"))
+        try writeJSON(["running": processSucceeds("/usr/bin/pgrep", ["-x", "mosquitto"]), "port": 1883], to: folder.appendingPathComponent("mosquitto_listener_status.json"))
+        try writeJSON([
+            "running": processSucceeds("/bin/launchctl", ["print", "gui/\(getuid())/com.biankai.mac-esp32-broker"]),
+            "service_type": "_mac-esp32-mqtt._tcp",
+            "protocol": 2
+        ], to: folder.appendingPathComponent("bonjour_service_status.json"))
         try writeLogFiles(appLogs, to: folder)
         try telegramLogs
             .map { AppLogEntry.redact("[\($0.date)] \($0.text)") }
@@ -105,6 +141,11 @@ struct DiagnosticExportService {
         Music behavior: \(musicBehaviorExplanation(macContext: macContext))
         Reconnect cleanup count: \(expressionDailyHealthSummary["reconnect_cleanup_count"] ?? 0)
         Network onboarding: \(onboardingPhase.title) - \(AppLogEntry.redact(onboardingMessage))
+        Network transport: \(bleStatus?.transport ?? "not connected")
+        Wi-Fi profile count: \(wifiProfiles.count)
+        Active Wi-Fi profile: \(wifiProfiles.first(where: \.active)?.ssid ?? "unknown")
+        Broker discovery: \(bleStatus?.brokerMethod ?? deviceStatus.brokerDiscoveryMethod)
+        Broker instance: \(bleStatus?.brokerInstance ?? deviceStatus.brokerInstance)
         Portal reachable: \(portalStatus?.setupAPHTTPReachable == true)
         Candidate SSID: \(deviceStatus.candidateSSID)
         Wi-Fi verification: \(deviceStatus.wifiConnectState)
@@ -129,6 +170,60 @@ struct DiagnosticExportService {
     private func writeJSON(_ value: [String: Any], to url: URL) throws {
         let data = try JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: url)
+    }
+
+    private func networkState(_ device: DeviceStatusSnapshot, _ ble: BLEProvisioningStatus?) -> [String: Any] {
+        [
+            "phase": ble?.phase ?? device.networkV2Phase,
+            "current_ssid": ble?.currentSSID ?? device.wifiSSID,
+            "esp32_ip": ble?.wifiIP ?? device.ip,
+            "wifi_connected": ble?.wifiConnected ?? device.online,
+            "mqtt_connected": ble?.mqttConnected ?? (device.mqttConnected == "true"),
+            "maclink_state": ble?.macLink ?? device.macLink,
+            "candidate_pending": ble?.candidatePending ?? (device.candidatePending == "true"),
+            "candidate_result": ble?.candidateResult ?? device.candidateResult,
+            "error": ble?.error ?? device.candidateError
+        ]
+    }
+
+    private func provisioningSession(_ status: BLEProvisioningStatus?) -> [String: Any] {
+        [
+            "transport": status?.transport ?? "ble",
+            "session_id": status?.sessionID ?? "none",
+            "device_id": status?.id ?? "desk1",
+            "phase": status?.phase ?? "not_connected",
+            "target_ssid": status?.candidateSSID ?? "",
+            "result": status?.candidateResult ?? "none",
+            "error_code": status?.error ?? "",
+            "authenticated": status?.bleAuthenticated ?? false,
+            "strictly_complete": status?.isStrictlyComplete ?? false,
+            "redacted": true
+        ]
+    }
+
+    private func brokerDiscovery(_ device: DeviceStatusSnapshot, _ status: BLEProvisioningStatus?) -> [String: Any] {
+        [
+            "method": status?.brokerMethod ?? device.brokerDiscoveryMethod,
+            "instance": status?.brokerInstance ?? device.brokerInstance,
+            "address": status?.brokerAddress ?? device.brokerAddress,
+            "port": status?.brokerPort ?? 1883,
+            "mqtt_connected": status?.mqttConnected ?? (device.mqttConnected == "true")
+        ]
+    }
+
+    private func processSucceeds(_ executable: String, _ arguments: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch {
+            return false
+        }
     }
 
     private func writeLogFiles(_ logs: [AppLogEntry], to folder: URL) throws {

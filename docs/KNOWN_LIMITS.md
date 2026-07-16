@@ -2,6 +2,21 @@
 
 Mac-ESP32 Console `v7.0.0` is the first daily stable release. `v7.1.0-rc2` is the Wi-Fi migration/recovery release candidate in the Native Expression Engine line. It intentionally keeps several boundaries.
 
+## Network V2 development build
+
+- `v7.1.0-rc3-dev` is not an accepted release candidate. The full real-device
+  A-M migration matrix is still required.
+- BLE provisioning requires macOS Bluetooth permission and an OLED-confirmed
+  pairing code.
+- Wi-Fi profile credentials are stored in ESP32 Preferences; this build does
+  not enable encrypted NVS.
+- The NimBLE firmware currently uses about 90% of the default 1.31 MB app
+  partition, leaving limited room for future firmware features.
+- WPA/WPA2 personal and explicit open networks are supported. Enterprise Wi-Fi
+  and captive portals are not.
+- Setup AP remains a documented fixed-password recovery surface and must not be
+  exposed beyond local physical recovery.
+
 ## Security
 
 - OTA uses a shared token, but firmware is not cryptographically signed.
@@ -36,10 +51,10 @@ Mac-ESP32 Console `v7.0.0` is the first daily stable release. `v7.1.0-rc2` is th
 ## Network Onboarding
 
 - The automatic migration flow targets normal personal WPA/WPA2/WPA3 or open Wi-Fi. Enterprise 802.1X and captive-portal networks are not supported.
-- The App changes the Mac Wi-Fi association while detecting the target-network IP. macOS routing and permissions can still affect this step.
-- macOS may leave the no-internet Setup AP automatically; the App re-associates before scan/submit, while manual browser users may need to select the AP again.
+- Network V2 BLE provisioning keeps the Mac on its current target Wi-Fi. The old rc2 target/AP/target association flow remains only inside the advanced compatibility fallback and is not the recommended path.
+- macOS may leave the no-internet Setup AP automatically. This affects only manual browser/legacy recovery; it does not affect the BLE main path.
 - Setup AP uses a documented fixed password and is intended only for trusted local recovery.
-- Automatic MQTT host selection prefers physical private IPv4 interfaces; unusual multi-homed networks may require the advanced selector.
+- Bonjour is the primary broker identity in Network V2. Stable hostname and last-known/manual IP are visible fallbacks; unusual multi-homed networks may still require advanced diagnosis.
 
 ## Device Scope
 

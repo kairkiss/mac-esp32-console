@@ -23,6 +23,18 @@ The current Setup AP password is a fixed, documented local-recovery password. Tr
 
 AP+STA mode can reduce Wi-Fi stability on some routers. Close the setup portal after configuration and avoid leaving it open as a permanent management surface.
 
+## BLE provisioning
+
+Network V2 uses encrypted BLE writes and a rotating six-digit passkey displayed
+on the physical OLED. This prevents an unauthenticated nearby client from
+silently replacing Wi-Fi credentials. Status and profile reads never include
+passwords. BLE advertising is intended for an App-requested session or network
+recovery, and stops after verified completion.
+
+ESP32 Preferences are separate for Wi-Fi profiles but are not encrypted NVS in
+the current build. Anyone with physical flash access may still recover local
+configuration; treat the device as trusted local hardware.
+
 ## Telegram
 
 The Telegram bridge is deny-by-default when no chat allow-list is configured. The bot replies with the sender chat_id so the user can copy it into the app. A separate testing toggle can allow all chats temporarily.

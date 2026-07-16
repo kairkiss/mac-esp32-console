@@ -25,6 +25,11 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 Current version: `v7.1.0-rc2`
 
+> Network Architecture V2 is under development on the rc3 branch. Local test
+> builds are labelled `v7.1.0-rc3-dev`; rc3 is not released until real BLE,
+> multi-network and recovery tests pass. See
+> [the rc3 plan](docs/V7_1_RC3_PLAN.md).
+
 ---
 
 ## Core Features / 核心功能

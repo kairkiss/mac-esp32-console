@@ -1,5 +1,10 @@
 # Daily Use
 
+With Network V2, saved Wi-Fi profiles are selected by the ESP32 without the App.
+The App is needed to add, update, disable, reprioritize or delete a profile. BLE
+advertising is normally quiet and is enabled for an App-requested session or
+network recovery.
+
 ## Home Page
 
 Home shows:

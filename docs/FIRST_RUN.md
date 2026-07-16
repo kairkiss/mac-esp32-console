@@ -1,5 +1,13 @@
 # First Run
 
+> Network V2 development builds use BLE provisioning as the primary path. The
+> Mac remains on its normal Wi-Fi; Setup AP is an advanced recovery option.
+
+For `v7.1.0-rc3-dev`, start in **设备与配网**, choose **查找设备**, select the
+ESP32, scan Wi-Fi and enter the OLED pairing code when macOS asks. Do not call
+the operation complete until Wi-Fi, DHCP, Bonjour, MQTT and MacLink are all
+verified.
+
 The first-run wizard should answer one question at each step: what is missing, and what should you click next?
 
 ## 1. Local Services

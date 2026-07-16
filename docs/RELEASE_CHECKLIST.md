@@ -4,6 +4,28 @@ Before publishing a release:
 
 Target for this checklist: `v7.1.0-rc2`.
 
+## v7.1.0-rc3 hard gate
+
+Do not tag or publish rc3 until every applicable item below has real-device
+evidence. A check must not be inferred from compile success.
+
+- [ ] A. BLE first provisioning while Mac remains on target Wi-Fi.
+- [ ] B. Saved home Wi-Fi to phone hotspot.
+- [ ] C. Return from phone hotspot to saved home Wi-Fi without password entry.
+- [ ] D. Two visible profiles select by priority/RSSI and can be reprioritized.
+- [ ] E. Wrong password reports authentication failure and preserves old profiles.
+- [ ] F. Missing SSID reports not found and preserves old profiles.
+- [ ] G. MQTT stopped temporarily; Wi-Fi profile remains and recovery succeeds.
+- [ ] H. mDNS failure reports fallback method.
+- [ ] I. Mac IP change recovers through Bonjour without profile rewrite.
+- [ ] J. Saved profiles work while the App is closed.
+- [ ] K. Candidate verification interrupted by power loss remains recoverable.
+- [ ] L. Setup AP fallback can add a profile and remains responsive.
+- [ ] M. Expression, bitmap, Telegram, Shortcuts, OTA and compatibility regression.
+
+Required final evidence: expected SSID, valid ESP32 IP, broker discovery method,
+MQTT connected, MacLink `ok`, candidate not pending and phase `completed`.
+
 1. App displays the target release version.
 2. ESP32 `fw_version` displays the target release version.
 3. App starts without a “Where is Spotify?” prompt.
