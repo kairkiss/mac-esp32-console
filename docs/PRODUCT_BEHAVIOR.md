@@ -1,6 +1,6 @@
 # Product Behavior
 
-Mac-ESP32 Console behaves as a desktop robot rather than a raw engineering panel. `v7.1.0-rc1` is the Native Expression Engine release candidate on top of the stable v7.0.0 product baseline.
+Mac-ESP32 Console behaves as a desktop robot rather than a raw engineering panel. `v7.1.0-rc2` adds product-oriented Wi-Fi migration and recovery to the Native Expression Engine release-candidate line on top of the stable v7.0.0 baseline.
 
 ## Priority
 
@@ -69,13 +69,13 @@ Expression decisions follow the same product rules:
 - music-open-but-paused is recorded as skipped/suppressed, not an error
 - if Music is playing but the expression is not applied, the App records whether it was blocked by cooldown, manual override, quiet hours or a higher-priority state
 - night expression is quiet, sleepy and slow-blinking
-- idle-calm expression is subtle blink/breathe/look-around and is monitored through structured Expression Daily Health during rc1.
+- idle-calm expression is subtle blink/breathe/look-around and is monitored through structured Expression Daily Health during the release-candidate line.
 - network, thermal and OTA expressions beat ordinary coding/music/night expressions
 - manual text and bitmap scenes remain in control while visible
 
 ## Setup AP
 
-The Setup AP should not stay open during normal online operation. Manual AP sessions are time-limited and the UI displays the remaining time. AP+STA mode can reduce Wi-Fi stability on some routers; close the setup portal after configuration.
+The Setup AP should not stay open during normal online operation. Manual AP sessions are time-limited. Recovery sessions remain open after Wi-Fi/candidate failure so the device cannot lose its recovery entry. Candidate settings replace known-good settings only after Wi-Fi and MQTT verification. AP+STA mode can reduce Wi-Fi stability on some routers; close the setup portal after successful configuration.
 
 ## Home Guidance
 

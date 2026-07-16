@@ -150,16 +150,16 @@ struct NodeRedClient {
         try await post(OTAConfigCommand(v: 1, action: "set_token", token: token), to: url)
     }
 
-    func sendNetworkConfig(ssid: String, password: String, mqttHost: String, mqttPort: Int) async throws {
+    func sendNetworkConfig(ssid: String, password: String, mqttHost: String, mqttPort: Int, openNetwork: Bool = false, requestID: String = UUID().uuidString) async throws {
         let root = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(root)/mac-esp32/console/netconfig") else { throw URLError(.badURL) }
-        try await post(NetworkConfigCommand(v: 1, ssid: ssid, password: password, mqttHost: mqttHost, mqttPort: mqttPort), to: url)
+        try await post(NetworkConfigCommand(ssid: ssid, password: password, mqttHost: mqttHost, mqttPort: mqttPort, openNetwork: openNetwork, requestID: requestID), to: url)
     }
 
-    func sendNetworkConfigDirect(configURL: String, ssid: String, password: String, mqttHost: String, mqttPort: Int) async throws {
+    func sendNetworkConfigDirect(configURL: String, ssid: String, password: String, mqttHost: String, mqttPort: Int, openNetwork: Bool = false, requestID: String = UUID().uuidString) async throws {
         let root = configURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(root)/config") else { throw URLError(.badURL) }
-        try await post(NetworkConfigCommand(v: 1, ssid: ssid, password: password, mqttHost: mqttHost, mqttPort: mqttPort), to: url)
+        try await post(NetworkConfigCommand(ssid: ssid, password: password, mqttHost: mqttHost, mqttPort: mqttPort, openNetwork: openNetwork, requestID: requestID), to: url)
     }
 
     func fetchDeviceStatus() async throws -> DeviceStatusSnapshot {

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ConsoleStore: ObservableObject {
-    let appVersion = "v7.1.0-rc1"
+    let appVersion = "v7.1.0-rc2"
     @Published var selection: ConsoleSection = .home
 
     @Published var nodeRedURL = "http://127.0.0.1:1880" { didSet { savePreference(nodeRedURL, for: "nodeRedURL") } }
@@ -52,6 +52,14 @@ final class ConsoleStore: ObservableObject {
     @Published var isDeviceBusy = false
     @Published var autoUpdateMQTTHost = false { didSet { savePreference(autoUpdateMQTTHost, for: "autoUpdateMQTTHost") } }
     @Published var currentMacIPHint = ""
+    @Published var macIPCandidates: [LocalIPv4Candidate] = []
+    @Published var onboardingPhase: NetworkOnboardingPhase = .idle
+    @Published var onboardingMessage = "点击检查，App 会自动选择在线写入或设备热点。"
+    @Published var portalStatus: SetupPortalStatus?
+    @Published var nearbyWiFiNetworks: [NearbyWiFiNetwork] = []
+    @Published var networkTransitionEvents: [NetworkTransitionEvent] = []
+    @Published var openWiFiNetwork = false
+    @Published var autoJoinTargetWiFi = true { didSet { savePreference(autoJoinTargetWiFi, for: "autoJoinTargetWiFi") } }
     @Published var otaStatus = OTAStatusSnapshot.empty
     @Published var otaSelectedFile: URL?
     @Published var otaProgress = 0.0
@@ -90,6 +98,7 @@ final class ConsoleStore: ObservableObject {
     private var lastManualActionAt: Date?
     private var latestSuppressionReason = ""
     private var otaStatusCheckedAt = Date.distantPast
+    private let networkOnboardingService = NetworkOnboardingService()
 
     init() {
         let defaults = UserDefaults.standard
@@ -112,6 +121,7 @@ final class ConsoleStore: ObservableObject {
         mqttPort = defaults.object(forKey: "mqttPort") as? Int ?? mqttPort
         configPortalURL = defaults.string(forKey: "configPortalURL") ?? configPortalURL
         autoUpdateMQTTHost = defaults.object(forKey: "autoUpdateMQTTHost") as? Bool ?? autoUpdateMQTTHost
+        autoJoinTargetWiFi = defaults.object(forKey: "autoJoinTargetWiFi") as? Bool ?? autoJoinTargetWiFi
         otaToken = KeychainStore.read("otaToken")
         displayAutomationEnabled = defaults.object(forKey: "displayAutomationEnabled") as? Bool ?? displayAutomationEnabled
         automationCodingEnabled = defaults.object(forKey: "automationCodingEnabled") as? Bool ?? automationCodingEnabled
@@ -259,34 +269,13 @@ final class ConsoleStore: ObservableObject {
         guard !isRepairingConnection else { return }
         isRepairingConnection = true
         defer { isRepairingConnection = false }
-
-        log("Connection repair started", category: .network)
-        await refreshDeviceStatus()
-        diagnosticReport = await DiagnosticService(nodeRedURL: nodeRedURL).run(deviceStatus: deviceStatus)
-
-        let preferredIP = diagnosticReport.macIPs.first { !$0.hasPrefix("192.168.4.") } ?? diagnosticReport.macIPs.first
-        if let preferredIP, macMqttHost != preferredIP {
-            macMqttHost = preferredIP
-            log("Mac MQTT IP updated", detail: preferredIP, category: .network, level: .success)
-        }
-
-        if deviceStatus.online {
-            log("ESP32 is online; refreshing network config through MQTT", category: .network)
-            await applyNetworkConfigOnline()
-        } else {
-            log("ESP32 is offline; trying setup portal", detail: configPortalURL, category: .network, level: .warning)
-            await applyNetworkConfigDirect()
-        }
-
-        try? await Task.sleep(nanoseconds: 8_000_000_000)
-        await refreshDeviceStatus()
-        diagnosticReport = await DiagnosticService(nodeRedURL: nodeRedURL).run(deviceStatus: deviceStatus)
-        log("Connection repair finished", detail: diagnosticReport.summary, category: .network, level: diagnosticReport.hasFailure ? .warning : .success)
+        await prepareNetworkOnboarding()
     }
 
     func checkMacIPDrift() async {
-        let ips = await LocalNetworkService().localIPAddresses()
-        guard let ip = ips.first(where: { !$0.hasPrefix("192.168.4.") }) ?? ips.first else { return }
+        let candidates = await LocalNetworkService().localIPv4Candidates()
+        macIPCandidates = candidates
+        guard let ip = candidates.first?.address else { return }
         currentMacIPHint = ip
         if autoUpdateMQTTHost && macMqttHost != ip {
             macMqttHost = ip
@@ -362,10 +351,12 @@ final class ConsoleStore: ObservableObject {
 
     func startConfigPortal() async {
         await sendDeviceAction("config_portal", label: "Config portal", timeoutMs: 600_000, kind: .deviceAction)
+        recordNetworkTransition(.portalRequired, title: "已请求开启配置热点", detail: "在线设备将开放 10 分钟 Setup AP")
     }
 
     func stopConfigPortal() async {
         await sendDeviceAction("config_portal_stop", label: "Stop config portal", kind: .deviceAction)
+        recordNetworkTransition(.idle, title: "已请求关闭配置热点", detail: "设备将停止 Setup AP")
     }
 
     func applyNetworkConfigOnline() async {
@@ -376,7 +367,8 @@ final class ConsoleStore: ObservableObject {
                 ssid: wifiSSID,
                 password: wifiPassword,
                 mqttHost: macMqttHost,
-                mqttPort: mqttPort
+                mqttPort: mqttPort,
+                openNetwork: openWiFiNetwork
             )
             log("Network config sent through MQTT; ESP32 will restart", category: .network, level: .success)
         } catch {
@@ -393,7 +385,8 @@ final class ConsoleStore: ObservableObject {
                 ssid: wifiSSID,
                 password: wifiPassword,
                 mqttHost: macMqttHost,
-                mqttPort: mqttPort
+                mqttPort: mqttPort,
+                openNetwork: openWiFiNetwork
             )
             log("Network config sent to setup portal; ESP32 will restart", category: .network, level: .success)
         } catch {
@@ -405,6 +398,250 @@ final class ConsoleStore: ObservableObject {
         if let url = URL(string: configPortalURL) {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    func prepareNetworkOnboarding() async {
+        onboardingPhase = .detecting
+        onboardingMessage = "正在检查 Mac IP、ESP32 和配置热点。"
+        recordNetworkTransition(.detecting, title: "开始检查换网路径", detail: "自动检测在线设备与 Setup AP")
+
+        macIPCandidates = await LocalNetworkService().localIPv4Candidates()
+        if let preferred = macIPCandidates.first?.address {
+            currentMacIPHint = preferred
+            if macMqttHost.isEmpty || macMqttHost == "127.0.0.1" || macMqttHost.hasPrefix("192.168.4.") {
+                macMqttHost = preferred
+            }
+        }
+
+        await refreshDeviceStatus()
+        if let status = try? await networkOnboardingService.fetchPortalStatus(configURL: configPortalURL) {
+            portalStatus = status
+            onboardingPhase = .portalReady
+            onboardingMessage = "已连接设备热点，可以扫描并写入新 Wi-Fi。"
+            recordNetworkTransition(.portalReady, title: "已检测到配置热点", detail: "192.168.4.1 响应正常")
+            return
+        }
+        portalStatus = nil
+
+        if deviceStatus.online {
+            onboardingPhase = .deviceOnline
+            onboardingMessage = "ESP32 在线。点击更换 Wi-Fi 后，App 会在线下发并验证新配置。"
+            recordNetworkTransition(.deviceOnline, title: "设备在线", detail: "将通过当前 MQTT 连接下发候选配置")
+        } else {
+            onboardingPhase = .portalRequired
+            onboardingMessage = "ESP32 当前离线。请连接 MacESP32-Setup，App 也可以尝试自动连接。"
+            recordNetworkTransition(.portalRequired, title: "需要设备热点", detail: "在线命令无法到达离线设备", success: false)
+        }
+    }
+
+    func connectSetupAP() async {
+        onboardingPhase = .joiningPortal
+        onboardingMessage = "正在连接 MacESP32-Setup。"
+        recordNetworkTransition(.joiningPortal, title: "连接设备热点", detail: "MacESP32-Setup")
+        do {
+            try await networkOnboardingService.joinSetupAP()
+            for _ in 0..<15 {
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                if let status = try? await networkOnboardingService.fetchPortalStatus(configURL: configPortalURL) {
+                    portalStatus = status
+                    onboardingPhase = .portalReady
+                    onboardingMessage = "设备热点已连接，配网页面响应正常。"
+                    recordNetworkTransition(.portalReady, title: "配置热点可用", detail: "192.168.4.1 持续响应")
+                    return
+                }
+            }
+            throw NetworkOnboardingError.portalUnavailable
+        } catch {
+            onboardingPhase = .portalRequired
+            onboardingMessage = "自动连接未完成：\(error.localizedDescription) 请在 macOS Wi-Fi 菜单选择 MacESP32-Setup。"
+            recordNetworkTransition(.portalRequired, title: "设备热点尚不可达", detail: error.localizedDescription, success: false)
+        }
+    }
+
+    func scanNearbyWiFi() async {
+        onboardingPhase = .scanning
+        onboardingMessage = "ESP32 正在扫描附近 Wi-Fi。"
+        do {
+            nearbyWiFiNetworks = try await networkOnboardingService.scanNetworks(configURL: configPortalURL)
+            onboardingPhase = .portalReady
+            onboardingMessage = nearbyWiFiNetworks.isEmpty ? "没有扫描到 Wi-Fi，可手动输入名称。" : "已找到 \(nearbyWiFiNetworks.count) 个 Wi-Fi。"
+            log("Setup AP Wi-Fi scan complete", detail: "\(nearbyWiFiNetworks.count) network(s)", category: .network, level: .success)
+        } catch {
+            onboardingPhase = .portalRequired
+            onboardingMessage = "扫描失败：\(error.localizedDescription)"
+            log("Setup AP Wi-Fi scan failed", detail: error.localizedDescription, category: .network, level: .warning)
+        }
+    }
+
+    func selectNearbyWiFi(_ network: NearbyWiFiNetwork) {
+        wifiSSID = network.ssid
+        openWiFiNetwork = !network.secure
+        if openWiFiNetwork { wifiPassword = "" }
+    }
+
+    func migrateNetwork() async {
+        guard !isDeviceBusy else { return }
+        let ssid = wifiSSID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ssid.isEmpty else {
+            onboardingPhase = .failed
+            onboardingMessage = "请先选择或输入 Wi-Fi 名称。"
+            return
+        }
+        guard openWiFiNetwork || !wifiPassword.isEmpty else {
+            onboardingPhase = .failed
+            onboardingMessage = "请输入 Wi-Fi 密码；无密码网络请勾选“这是开放网络”。"
+            return
+        }
+
+        isDeviceBusy = true
+        defer { isDeviceBusy = false }
+        await prepareNetworkOnboarding()
+        do {
+            let targetPassword = openWiFiNetwork ? "" : wifiPassword
+            let currentSSID = await networkOnboardingService.currentSSID()
+            var usePortal = portalStatus != nil || !deviceStatus.online
+
+            // A target network may assign the Mac a different address. Join it once,
+            // then return to the recovery AP so the candidate receives the right host.
+            if autoJoinTargetWiFi, currentSSID != ssid {
+                if deviceStatus.online && portalStatus == nil {
+                    try await NodeRedClient(baseURL: nodeRedURL).sendDeviceAction("config_portal", timeoutMs: 600_000)
+                    recordNetworkTransition(.portalRequired, title: "迁移期间保持恢复热点", detail: "设备在线，已预先开启 Setup AP")
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                }
+
+                onboardingPhase = .verifyingWiFi
+                onboardingMessage = "Mac 正在临时连接目标 Wi-Fi，以获取新网络中的正确地址。"
+                try await networkOnboardingService.joinWiFi(ssid: ssid, password: targetPassword)
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                guard await networkOnboardingService.currentSSID() == ssid else {
+                    throw NetworkOnboardingError.wifiJoinFailed("Mac 未能加入 \(ssid)，请检查密码或信号。设备配置尚未覆盖。")
+                }
+                macIPCandidates = await LocalNetworkService().localIPv4Candidates()
+                guard let targetIP = macIPCandidates.first?.address else {
+                    throw NetworkOnboardingError.wifiJoinFailed("Mac 已连接目标 Wi-Fi，但没有取得可供 ESP32 访问的局域网 IPv4。")
+                }
+                currentMacIPHint = targetIP
+                macMqttHost = targetIP
+                recordNetworkTransition(.verifyingWiFi, title: "已检测新网络中的 Mac 地址", detail: "\(targetIP)（\(macIPCandidates.first?.interface ?? "Wi-Fi")）")
+
+                await connectSetupAP()
+                guard portalStatus != nil else { throw NetworkOnboardingError.portalUnavailable }
+                usePortal = true
+            }
+
+            guard let mqttHost = preferredMQTTHost() else {
+                onboardingPhase = .failed
+                onboardingMessage = "没有检测到可供 ESP32 访问的 Mac 局域网 IP。"
+                recordNetworkTransition(.failed, title: "缺少 Mac 局域网地址", detail: "已排除回环、热点、VPN 和虚拟接口", success: false)
+                return
+            }
+            macMqttHost = mqttHost
+            let requestID = UUID().uuidString
+            let command = NetworkConfigCommand(
+                ssid: ssid,
+                password: targetPassword,
+                mqttHost: mqttHost,
+                mqttPort: mqttPort,
+                openNetwork: openWiFiNetwork,
+                requestID: requestID
+            )
+
+            onboardingPhase = .submitting
+            onboardingMessage = "正在把新 Wi-Fi 和自动检测的 Mac 地址发送给设备。"
+            recordNetworkTransition(.submitting, title: "提交候选网络", detail: "SSID: \(ssid), Mac: \(mqttHost):\(mqttPort)")
+            if !usePortal {
+                try await NodeRedClient(baseURL: nodeRedURL).sendNetworkConfig(
+                    ssid: command.ssid,
+                    password: command.password,
+                    mqttHost: command.mqttHost,
+                    mqttPort: command.mqttPort,
+                    openNetwork: command.openNetwork,
+                    requestID: command.requestID
+                )
+            } else {
+                if portalStatus == nil {
+                    await connectSetupAP()
+                }
+                guard portalStatus != nil else { throw NetworkOnboardingError.portalUnavailable }
+                _ = try await networkOnboardingService.submitConfig(configURL: configPortalURL, command: command)
+            }
+            onboardingPhase = .restarting
+            onboardingMessage = "配置已保存为候选项，设备正在重启验证；失败时会自动保留恢复热点。"
+            log("Network candidate accepted", detail: "SSID \(ssid), request \(requestID)", category: .network, level: .success)
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+
+            if autoJoinTargetWiFi {
+                let currentSSID = await networkOnboardingService.currentSSID()
+                if currentSSID != ssid {
+                    onboardingMessage = "设备正在验证新网络，Mac 正在连接同一个 Wi-Fi。"
+                    try await networkOnboardingService.joinWiFi(ssid: ssid, password: targetPassword)
+                    try? await Task.sleep(nanoseconds: 2_500_000_000)
+                }
+            }
+            await verifyNetworkMigration(expectedSSID: ssid, expectedMQTTHost: mqttHost)
+        } catch {
+            onboardingPhase = .fallback
+            onboardingMessage = "新配置未完成：\(error.localizedDescription) 设备会回退或继续开放 Setup AP，可修正后再次提交。"
+            log("Network migration failed", detail: error.localizedDescription, category: .network, level: .error)
+            recordNetworkTransition(.fallback, title: "换网未完成", detail: error.localizedDescription, success: false)
+        }
+    }
+
+    private func verifyNetworkMigration(expectedSSID: String, expectedMQTTHost: String) async {
+        onboardingPhase = .verifyingWiFi
+        onboardingMessage = "正在等待 ESP32 加入 \(expectedSSID)。"
+        for attempt in 0..<30 {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            await refreshDeviceStatus()
+            if deviceStatus.online {
+                onboardingPhase = .verifyingMQTT
+                onboardingMessage = "ESP32 已上线，正在确认 MQTT 和 MacLink。"
+                let mqttOK = deviceStatus.mqttConnected == "true" || deviceStatus.mqttConnected == "1"
+                let networkOK = deviceStatus.networkReason == "ok"
+                let hostOK = deviceStatus.mqttHost == expectedMQTTHost || deviceStatus.mqttHost == "--"
+                let macOK = deviceStatus.macLink == "ok" || attempt > 12
+                if mqttOK && networkOK && hostOK && macOK {
+                    onboardingPhase = .completed
+                    onboardingMessage = "换网成功。ESP32 已上线，MQTT 和 MacLink 正常。IP：\(deviceStatus.ip)"
+                    portalStatus = nil
+                    recordNetworkTransition(.completed, title: "网络迁移完成", detail: "ESP32 \(deviceStatus.ip), MQTT \(expectedMQTTHost):\(mqttPort)")
+                    log("Network migration completed", detail: "ESP32 \(deviceStatus.ip)", category: .network, level: .success)
+                    return
+                }
+            }
+        }
+
+        if let status = try? await networkOnboardingService.fetchPortalStatus(configURL: configPortalURL) {
+            portalStatus = status
+            onboardingPhase = .fallback
+            let reason = status.fallbackReason.isEmpty ? (status.lastWiFiError.isEmpty ? "设备仍在配网恢复模式" : status.lastWiFiError) : status.fallbackReason
+            onboardingMessage = "设备没有完成验证：\(reason)。Setup AP 仍可用，可修改后重试。"
+            recordNetworkTransition(.fallback, title: "设备已进入恢复模式", detail: reason, success: false)
+        } else {
+            onboardingPhase = .failed
+            onboardingMessage = "在等待时间内没有确认 ESP32 上线。请连接 MacESP32-Setup 查看状态并重试。"
+            recordNetworkTransition(.failed, title: "网络验证超时", detail: "未收到新的 pet/state", success: false)
+        }
+    }
+
+    private func preferredMQTTHost() -> String? {
+        if let selected = macIPCandidates.first(where: { $0.address == macMqttHost }) { return selected.address }
+        if isUsableManualMQTTHost(macMqttHost) { return macMqttHost }
+        return macIPCandidates.first?.address
+    }
+
+    private func isUsableManualMQTTHost(_ value: String) -> Bool {
+        let host = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !host.isEmpty && host != "127.0.0.1" && !host.hasPrefix("127.") && !host.hasPrefix("192.168.4.")
+    }
+
+    private func recordNetworkTransition(_ phase: NetworkOnboardingPhase, title: String, detail: String, success: Bool = true) {
+        let event = NetworkTransitionEvent(phase: phase, title: title, detail: detail, success: success)
+        networkTransitionEvents.insert(event, at: 0)
+        networkTransitionEvents = Array(networkTransitionEvents.prefix(200))
+        log(title, detail: detail, category: .network, level: success ? .info : .warning, source: "network_onboarding")
+        recordTimeline(source: .network, kind: .networkChanged, mode: companionState.mode, title: title, detail: detail, severity: success ? .info : .warning)
     }
 
     func copyCurrentDeviceStatus() {
@@ -442,6 +679,17 @@ final class ConsoleStore: ObservableObject {
         - Config Portal Reason: \(deviceStatus.configPortalReason)
         - Config Portal Age: \(deviceStatus.configPortalAgeLabel)
         - Config Portal Timeout: \(deviceStatus.configPortalTimeoutLabel)
+        - Config Portal Remaining: \(deviceStatus.configPortalRemainingLabel)
+        - Onboarding State: \(deviceStatus.onboardingState)
+        - Wi-Fi SSID: \(deviceStatus.wifiSSID)
+        - Wi-Fi Connect State: \(deviceStatus.wifiConnectState)
+        - Candidate SSID: \(deviceStatus.candidateSSID)
+        - Candidate Pending: \(deviceStatus.candidatePending)
+        - MQTT Verification: \(deviceStatus.mqttVerificationState)
+        - Config Apply Result: \(deviceStatus.configApplyResult)
+        - Fallback Reason: \(deviceStatus.fallbackReason)
+        - Last Wi-Fi Error: \(deviceStatus.lastWiFiError)
+        - Last Network Transition: \(deviceStatus.lastSuccessfulNetworkTransition)
 
         ## Expression
         - Mood: \(deviceStatus.expressionMood)
@@ -510,7 +758,11 @@ final class ConsoleStore: ObservableObject {
                 appVersion: appVersion,
                 dailyHealthSummary: dailyHealthSummaryDictionary(),
                 expressionDailyHealthSummary: expressionDailyHealthSummaryDictionary(),
-                expressionHealthEvents: expressionHealthEvents
+                expressionHealthEvents: expressionHealthEvents,
+                onboardingPhase: onboardingPhase,
+                onboardingMessage: onboardingMessage,
+                portalStatus: portalStatus,
+                networkTransitionEvents: networkTransitionEvents
             )
             log("Diagnostic package exported", detail: url.path, category: .diagnostics, level: .success)
         } catch {
@@ -963,8 +1215,8 @@ final class ConsoleStore: ObservableObject {
     }
 
     func nextStepSuggestion() -> String {
-        if !deviceStatus.online { return "去“设备与配网”页点击“一键修复”，必要时打开 Setup AP 重新写入 Wi-Fi 和 Mac IP。" }
-        if !currentMacIPHint.isEmpty, currentMacIPHint != macMqttHost { return "检测到 Mac IP 可能变化，建议点击“使用当前 Mac IP”。" }
+        if !deviceStatus.online { return "去“设备与配网”页使用“更换 Wi-Fi / 恢复连接”，App 会自动选择在线或 Setup AP 路径。" }
+        if !currentMacIPHint.isEmpty, currentMacIPHint != macMqttHost { return "检测到 Mac IP 可能变化；换网流程会在目标 Wi-Fi 中重新检测并验证。" }
         if deviceStatus.networkReason == "mqtt_failed" { return "MQTT 连不上 Mac，建议检查 Mosquitto、Node-RED 和 MQTT_HOST。" }
         if deviceStatus.networkReason == "mac_stale" { return "Mac 状态心跳过期，建议检查 Node-RED flow 和 macbrain_status 脚本。" }
         if macContext.ecosystemHealth.calendar == .denied || macContext.ecosystemHealth.calendar == .restricted { return "日历未授权。去系统设置授权 Calendar，或忽略日程功能。" }

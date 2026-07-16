@@ -11,7 +11,7 @@ Possible causes:
 - MQTT host points to the wrong Mac IP
 - Mosquitto or Node-RED is stopped
 
-Next step: open the app Device page and click one-key repair. If needed, use Setup AP.
+Next step: open the App Device page, use **更换 Wi-Fi / 恢复连接**, and follow the displayed state. If the portal is not detected, connect the Mac to `MacESP32-Setup`.
 
 Risk: low for the Mac, but OLED and OTA will not work.
 
@@ -25,7 +25,7 @@ Possible causes:
 - Mosquitto is stopped
 - firewall blocks port 1883
 
-Next step: set MQTT host to the current Mac LAN IP.
+Next step: run **检查连接** in the onboarding panel. The App excludes loopback, Setup AP, VPN and virtual interfaces and proposes the current Mac LAN IP.
 
 ## Mac Stale
 
@@ -39,7 +39,7 @@ Possible causes:
 
 Next step: run `tools/doctor.sh`.
 
-RC1 tolerates short Mac-side stalls under high CPU load before showing stale/offline. If it still flips offline during load, check whether Node-RED and Mosquitto are still running and whether the ESP32 is connected to the same MQTT host.
+The runtime tolerates short Mac-side stalls under high CPU load before showing stale/offline. If it still flips offline during load, check whether Node-RED and Mosquitto are still running and whether the ESP32 is connected to the same MQTT host.
 
 ## Calendar Denied
 
@@ -70,14 +70,22 @@ Next step: read `docs/OTA_UPDATE.md`. Use USB flashing if uncertain.
 
 ## Setup AP Still Open
 
-Setup AP should be temporary.
+Normal Setup AP sessions are temporary. Recovery mode intentionally stays open after Wi-Fi or candidate verification failure.
 
-Next step: close Setup AP from the Device page after configuration.
+Next step: inspect `onboarding_state` and `fallback_reason`. Close Setup AP after a successful migration; leave recovery mode available until the network is fixed.
+
+## Setup AP Page Freezes
+
+`v7.1.0-rc2` uses non-blocking Wi-Fi attempts so `/status`, `/scan` and `/config` can continue responding. If it still freezes, confirm the Mac remains associated with `MacESP32-Setup`, browse to `http://192.168.4.1/status`, and export diagnostics. Captive portals, enterprise Wi-Fi and OS route changes remain possible external causes.
+
+## Wrong Wi-Fi Password
+
+The App first tries to join the target Wi-Fi before changing the device. If ESP32 verification still fails, the candidate is discarded, known-good settings are restored, and Setup AP stays available. Correct the password and submit again; USB flashing should not be required.
 
 ## Logs Look Too Quiet
 
-This is expected in v7.1.0-rc1. Page logs are collapsed by default and show only a summary. Click `显示最近 10 条` for the latest entries, or export full logs from the same panel.
+This is expected in v7.1.0-rc2. Page logs are collapsed by default and show only a summary. Click `显示最近 10 条` for the latest entries, or export full logs from the same panel.
 
 ## Log Export Contains Secrets
 
-It should not. v7.1.0-rc1 redacts obvious passwords, tokens, API keys and Authorization headers. If you find a secret in an exported diagnostic package, delete that package and treat it as sensitive.
+It should not. v7.1.0-rc2 redacts obvious passwords, tokens, API keys and Authorization headers. If you find a secret in an exported diagnostic package, delete that package and treat it as sensitive.

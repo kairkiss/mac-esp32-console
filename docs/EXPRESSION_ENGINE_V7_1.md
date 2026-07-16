@@ -4,7 +4,7 @@
 
 `v7.0.0` had an Expression Preview: the Mac App calculated an expression and ESP32 showed small overlay hints.
 
-`v7.1.0-rc1` is the release candidate for the Native Expression Engine line. ESP32 stores a structured expression hint, draws first-stage native face components, and reports enough state for the App to explain expression behavior over long-running use:
+`v7.1.0-rc2` keeps the Native Expression Engine release-candidate behavior while improving Wi-Fi migration and recovery. ESP32 stores a structured expression hint, draws first-stage native face components, and reports enough state for the App to explain expression behavior over long-running use:
 
 - eyes
 - mouth
@@ -75,7 +75,7 @@ Expression only affects the face scene. It should not cover:
 
 ## Rendering Isolation
 
-`v7.1.0-rc1` changes expression rendering from overlay to face-layer ownership:
+The v7.1 release-candidate line changes expression rendering from overlay to face-layer ownership:
 
 - If expression is active and the current scene is `face`, ExpressionEngine clears the frame and draws the full native expression face.
 - The legacy FaceEngine is skipped for that frame, preventing overlapping eyes and mouth.
@@ -85,7 +85,7 @@ Expression only affects the face scene. It should not cover:
 
 ## Reconnect Cleanup
 
-`v7.1.0-rc1` clears stale expression state during reconnect-sensitive transitions:
+The v7.1 release-candidate line clears stale expression state during reconnect-sensitive transitions:
 
 - MQTT reconnect clears the current expression and reports `expression_reason = mqtt_reconnected`.
 - Wi-Fi disconnect, MQTT failure and Mac stale states clear normal expressions such as `code`, `music` and `moon`.
@@ -138,4 +138,4 @@ ESP32 reports:
 - Expression is single-device and single-face-scene oriented.
 - Complex Chinese and long text remain Mac-rendered bitmap scenes.
 - Expression Daily Health is App runtime state and resets when the App restarts.
-- v7.1.0-rc1 is the release candidate, not the final v7.1 stable release.
+- v7.1.0-rc2 is a release candidate, not the final v7.1 stable release.

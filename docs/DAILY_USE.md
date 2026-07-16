@@ -58,11 +58,11 @@ Use Home for common actions:
 
 ## Setup AP
 
-Setup AP is for configuration only. Close it after use.
+Setup AP is for configuration and recovery. Normal manual sessions are time-limited. A Wi-Fi failure opens recovery mode without a timeout so a wrong password does not remove the recovery path. Use **更换 Wi-Fi / 恢复连接** instead of manually editing Portal URL and MQTT Host.
 
 ## Quiet Logs
 
-Log panels are not meant to be a live terminal. In v7.1.0-rc1 each page shows a compact log summary by default:
+Log panels are not meant to be a live terminal. In v7.1.0-rc2 each page shows a compact log summary by default:
 
 - total logs
 - warning count

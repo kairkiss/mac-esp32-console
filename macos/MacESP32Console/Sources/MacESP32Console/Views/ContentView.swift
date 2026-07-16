@@ -172,7 +172,7 @@ private struct CompanionHomePanel: View {
                         HomeActionButton(title: "进入专注", image: "scope") { Task { await store.setCompanionMode(.focus) } }
                         HomeActionButton(title: "夜间模式", image: "sparkle.magnifyingglass") { Task { await store.setCompanionMode(.night) } }
                         HomeActionButton(title: "显示 Mac 状态", image: "gauge.with.dots.needle.67percent") { Task { await store.showPerformanceOnOLED() } }
-                        HomeActionButton(title: "一键修复", image: "wrench.and.screwdriver") { Task { await store.repairConnection() } }
+                        HomeActionButton(title: "恢复连接", image: "wrench.and.screwdriver") { Task { await store.repairConnection() } }
                         HomeActionButton(title: "暂停 30 分钟", image: "pause.circle") { store.pauseDisplayAutomation30Minutes() }
                         HomeActionButton(title: "恢复自动", image: "wand.and.stars") { store.setDisplayAutomation(true) }
                     }
@@ -743,62 +743,159 @@ private struct WizardNodeRedStep: View {
     }
 }
 
+private struct NetworkOnboardingPanel: View {
+    @ObservedObject var store: ConsoleStore
+
+    private var isWorking: Bool {
+        store.onboardingPhase.isWorking || store.isDeviceBusy || store.isRepairingConnection
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                PanelTitle("更换 Wi-Fi / 恢复连接", systemImage: "wifi.router")
+                Spacer()
+                StatusPill(text: store.onboardingPhase.title, isOn: store.onboardingPhase == .completed || store.onboardingPhase == .deviceOnline || store.onboardingPhase == .portalReady)
+            }
+
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: store.onboardingPhase == .failed || store.onboardingPhase == .fallback ? "exclamationmark.triangle.fill" : "sparkles")
+                    .foregroundStyle(store.onboardingPhase == .failed || store.onboardingPhase == .fallback ? Color.orange : Color.accentColor)
+                Text(store.onboardingMessage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
+                DeviceFact(title: "ESP32", value: store.deviceStatus.online ? "在线" : "等待恢复")
+                DeviceFact(title: "设备网络", value: store.deviceStatus.networkReason)
+                DeviceFact(title: "Setup AP", value: store.portalStatus?.remainingLabel ?? (store.deviceStatus.configPortal == "true" ? store.deviceStatus.configPortalRemainingLabel : "未连接"))
+                DeviceFact(title: "Mac 地址", value: store.macMqttHost)
+            }
+
+            HStack(spacing: 10) {
+                TextField("新 Wi-Fi 名称", text: $store.wifiSSID)
+                    .textFieldStyle(.roundedBorder)
+                if !store.nearbyWiFiNetworks.isEmpty {
+                    Menu {
+                        ForEach(store.nearbyWiFiNetworks) { network in
+                            Button(network.label) { store.selectNearbyWiFi(network) }
+                        }
+                    } label: {
+                        Label("附近 Wi-Fi", systemImage: "wifi")
+                    }
+                    .menuStyle(.borderlessButton)
+                }
+            }
+
+            SecureField(store.openWiFiNetwork ? "开放网络无需密码" : "新 Wi-Fi 密码", text: $store.wifiPassword)
+                .textFieldStyle(.roundedBorder)
+                .disabled(store.openWiFiNetwork)
+            Toggle("这是无密码开放网络", isOn: $store.openWiFiNetwork)
+                .toggleStyle(.checkbox)
+
+            if !store.macIPCandidates.isEmpty {
+                Picker("Mac 连接地址", selection: $store.macMqttHost) {
+                    ForEach(store.macIPCandidates) { candidate in
+                        Text(candidate.label).tag(candidate.address)
+                    }
+                }
+                .pickerStyle(.menu)
+                Text("App 已排除 127.0.0.1、设备热点、VPN 和虚拟网卡；普通换网无需理解 MQTT_HOST。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    Task { await store.prepareNetworkOnboarding() }
+                } label: {
+                    Label("检查连接", systemImage: "wave.3.right.circle")
+                }
+                .buttonStyle(.bordered)
+
+                if store.onboardingPhase == .portalRequired || (!store.deviceStatus.online && store.portalStatus == nil) {
+                    Button {
+                        Task { await store.connectSetupAP() }
+                    } label: {
+                        Label("连接设备热点", systemImage: "wifi")
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                if store.portalStatus != nil {
+                    Button {
+                        Task { await store.scanNearbyWiFi() }
+                    } label: {
+                        Label("扫描 Wi-Fi", systemImage: "magnifyingglass")
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .disabled(isWorking)
+
+            Button {
+                Task { await store.migrateNetwork() }
+            } label: {
+                HStack {
+                    if isWorking { ProgressView().controlSize(.small) }
+                    Label("更换 Wi-Fi", systemImage: "arrow.triangle.swap")
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isWorking || store.wifiSSID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            DisclosureGroup("高级选项") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("提交后让 Mac 自动连接目标 Wi-Fi", isOn: $store.autoJoinTargetWiFi)
+                        .toggleStyle(.checkbox)
+                    TextField("Setup Portal URL", text: $store.configPortalURL)
+                        .textFieldStyle(.roundedBorder)
+                    HStack {
+                        TextField("Mac MQTT IP", text: $store.macMqttHost)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("Port", value: $store.mqttPort, format: .number)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
+                    }
+                    HStack {
+                        Button("在线写入") { Task { await store.applyNetworkConfigOnline() } }
+                        Button("热点直写") { Task { await store.applyNetworkConfigDirect() } }
+                        Button("打开配网页面") { store.openConfigPortal() }
+                        Button("开启热点 10 分钟") { Task { await store.startConfigPortal() } }
+                        Button("关闭热点") { Task { await store.stopConfigPortal() } }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isWorking)
+                    Text("高级入口用于兼容和排障。设备完全离线时，在线开启热点命令无法到达，请直接连接 MacESP32-Setup。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, 8)
+            }
+            .font(.caption)
+
+            if let status = store.portalStatus {
+                Text("设备状态：\(status.onboardingState) · Wi-Fi \(status.wifiConnectState) · MQTT \(status.mqttVerificationState) · \(status.configApplyResult)")
+                    .font(.caption)
+                    .foregroundStyle(status.configApplyResult == "failed" ? .orange : .secondary)
+            }
+        }
+    }
+}
+
 private struct WizardNetworkStep: View {
     @ObservedObject var store: ConsoleStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PanelTitle("Wi-Fi / MQTT", systemImage: "wifi")
-            TextField("Wi-Fi SSID", text: $store.wifiSSID)
-                .textFieldStyle(.roundedBorder)
-            SecureField("Wi-Fi Password", text: $store.wifiPassword)
-                .textFieldStyle(.roundedBorder)
-            HStack {
-                TextField("Mac MQTT IP", text: $store.macMqttHost)
-                    .textFieldStyle(.roundedBorder)
-                TextField("Port", value: $store.mqttPort, format: .number)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 90)
-            }
-            if !store.diagnosticReport.macIPs.isEmpty {
-                HStack {
-                    Text("检测到：")
-                        .foregroundStyle(.secondary)
-                    ForEach(store.diagnosticReport.macIPs, id: \.self) { ip in
-                        Button(ip) { store.applyDetectedMacIP(ip) }
-                    }
-                }
-            }
-            HStack {
-                Button {
-                    Task { await store.refreshDeviceStatus() }
-                } label: {
-                    Label("检查 ESP32 状态", systemImage: "dot.radiowaves.left.and.right")
-                }
-                .buttonStyle(.bordered)
-                Button {
-                    Task { await store.startConfigPortal() }
-                } label: {
-                    Label("开启 Setup AP 10 分钟", systemImage: "wifi")
-                }
-                .buttonStyle(.bordered)
-                Button {
-                    Task { await store.stopConfigPortal() }
-                } label: {
-                    Label("关闭 Setup AP", systemImage: "wifi.slash")
-                }
-                .buttonStyle(.bordered)
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
-                DeviceFact(title: "ESP32", value: store.deviceStatus.online ? "在线" : "离线")
-                DeviceFact(title: "FW", value: store.deviceStatus.firmware)
-                DeviceFact(title: "IP / RSSI", value: "\(store.deviceStatus.ip) / \(store.deviceStatus.rssi)")
-                DeviceFact(title: "Network", value: store.deviceStatus.networkReason)
-            }
-            Text("ESP32 MQTT_HOST 必须是 Mac 的局域网 IP，不能是 127.0.0.1。")
-                .foregroundStyle(.secondary)
+            NetworkOnboardingPanel(store: store)
             Spacer()
         }
+        .task { await store.prepareNetworkOnboarding() }
     }
 }
 
@@ -1292,59 +1389,7 @@ private struct DevicePanel: View {
             TestWidgetsPanel(store: store)
 
             GlassPanel {
-                VStack(alignment: .leading, spacing: 14) {
-                    PanelTitle("Wi-Fi / MQTT 配网", systemImage: "wifi")
-                    TextField("Wi-Fi SSID", text: $store.wifiSSID)
-                        .textFieldStyle(.roundedBorder)
-                    SecureField("Wi-Fi Password", text: $store.wifiPassword)
-                        .textFieldStyle(.roundedBorder)
-
-                    Divider()
-
-                    TextField("Setup Portal URL", text: $store.configPortalURL)
-                        .textFieldStyle(.roundedBorder)
-                    Text("如果设备离线：先用 Mac 连接 Wi-Fi 热点 MacESP32-Setup，密码 macesp32，然后点“通过配置热点写入”。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    HStack {
-                        Button {
-                            Task { await store.applyNetworkConfigOnline() }
-                        } label: {
-                            Label("在线写入并重启", systemImage: "antenna.radiowaves.left.and.right")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button {
-                            Task { await store.applyNetworkConfigDirect() }
-                        } label: {
-                            Label("通过配置热点写入", systemImage: "dot.radiowaves.left.and.right")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button {
-                            store.openConfigPortal()
-                        } label: {
-                            Label("打开网页", systemImage: "safari")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .disabled(store.isDeviceBusy)
-
-                    Button {
-                        Task { await store.repairConnection() }
-                    } label: {
-                        if store.isRepairingConnection {
-                            ProgressView().controlSize(.small)
-                        }
-                        Label("一键修复连接", systemImage: "arrow.triangle.2.circlepath")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(store.isRepairingConnection || store.isDeviceBusy)
-                }
+                NetworkOnboardingPanel(store: store)
             }
 
             LogPanel(store: store, category: .device)

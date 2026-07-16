@@ -2,7 +2,7 @@
 
 Before publishing a release:
 
-Target for this checklist: `v7.1.0-rc1`.
+Target for this checklist: `v7.1.0-rc2`.
 
 1. App displays the target release version.
 2. ESP32 `fw_version` displays the target release version.
@@ -39,6 +39,15 @@ Target for this checklist: `v7.1.0-rc1`.
 33. Apple Music / Spotify open-but-not-playing is explained and does not trigger Music expression.
 34. Manual text and bitmap scenes are not covered by expression rendering.
 35. Reconnect cleanup leaves no stale expression residue.
+36. Setup AP `/status` remains responsive while old Wi-Fi retries continue.
+37. Same-network online configuration validates Wi-Fi, MQTT and MacLink.
+38. Offline recovery detects `MacESP32-Setup` and submits through `/config`.
+39. A wrong password does not overwrite known-good settings or remove Setup AP recovery.
+40. The App detects the Mac IPv4 on the target Wi-Fi and writes that MQTT host.
+41. `/scan` lists nearby SSIDs/RSSI without exposing passwords.
+42. Open Wi-Fi requires an explicit `open_network` choice and clears the saved password.
+43. Diagnostic export includes `network_onboarding.json` and `network_transition_events.json`.
+44. Existing `/bkb/...` and `/mac-esp32/...` endpoints remain available; command topics retain=false.
 
 Required commands:
 
@@ -49,6 +58,6 @@ swift build
 cd ../..
 python3 nodered/make_flow_v6_lite.py
 ~/bin/arduino-cli compile --fqbn esp32:esp32:esp32 esp32/bkb_desk_pet_v6_lite
-./tools/package_release.sh 7.1.0-rc1 --dry-run
-./tools/package_release.sh 7.1.0-rc1 --force
+./tools/package_release.sh 7.1.0-rc2 --dry-run
+./tools/package_release.sh 7.1.0-rc2 --force
 ```

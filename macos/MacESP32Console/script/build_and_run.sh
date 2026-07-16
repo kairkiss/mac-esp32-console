@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 APP_NAME="Mac-esp32控制台"
 PRODUCT_NAME="MacESP32Console"
 BUNDLE_ID="com.biankai.macesp32console"
-APP_VERSION="${APP_VERSION:-v7.1.0-rc1}"
-BUILD_VERSION="${BUILD_VERSION:-9301}"
+APP_VERSION="${APP_VERSION:-v7.1.0-rc2}"
+BUILD_VERSION="${BUILD_VERSION:-9302}"
 DIST_DIR="$PWD/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 DESKTOP_APP="$HOME/Desktop/$APP_NAME.app"
@@ -48,6 +48,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
   <string>13.0</string>
   <key>NSCalendarsUsageDescription</key>
   <string>用于在 OLED 上显示未来日程提醒。</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>用于发现 ESP32 配置热点、写入 Wi-Fi 配置并验证本地 MQTT 连接。</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>
@@ -63,7 +65,12 @@ if [[ "${1:-}" == "--install-desktop" ]]; then
 fi
 
 pkill -x "$PRODUCT_NAME" 2>/dev/null || true
-/usr/bin/open "$APP_BUNDLE"
+sleep 1
+if ! /usr/bin/open "$APP_BUNDLE"; then
+  # LaunchServices can briefly retain the old process descriptor after pkill.
+  sleep 1
+  /usr/bin/open -n "$APP_BUNDLE"
+fi
 
 if [[ "${1:-}" == "--verify" || "${2:-}" == "--verify" ]]; then
   sleep 4

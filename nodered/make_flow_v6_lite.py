@@ -161,9 +161,11 @@ if (msg.req && routeIs("/bkb/console/status", "/mac-esp32/console/status")) {
   const onlineRaw = flow.get("bkb_v6_pet_online");
   const stateAge = now - Number(flow.get("bkb_v6_pet_state_ms") || 0);
   const telemetryAge = now - Number(flow.get("bkb_v6_pet_telemetry_ms") || 0);
-  const freshAge = Math.min(stateAge, telemetryAge);
+  // pet/state and state/online are retained. After Node-RED restarts they are
+  // useful cached details, but only non-retained telemetry proves live contact.
+  const freshAge = telemetryAge;
   const petView = Object.assign({}, telemetry, petState);
-  const petConnected = petView.mqtt_connected === true && freshAge < 60000;
+  const petConnected = telemetry.mqtt_connected === true && telemetryAge < 60000;
   const online = (onlineRaw === true && freshAge < 60000) || petConnected;
   return [null, null, httpJson({
     ok: true,
@@ -314,11 +316,14 @@ if (msg.req && routeIs("/bkb/console/netconfig", "/mac-esp32/console/netconfig")
     password: String(payload.password || ""),
     mqtt_host: String(payload.mqtt_host || ""),
     mqtt_port: clamp(payload.mqtt_port || 1883, 1, 65535),
+    open_network: payload.open_network === true,
+    config_request_id: String(payload.config_request_id || ""),
     source: "console"
   };
   if (!cmd.ssid || !cmd.mqtt_host) return [null, null, httpJson({ ok: false, error: "missing ssid or mqtt_host" }, 400)];
+  if (!cmd.open_network && !cmd.password) return [null, null, httpJson({ ok: false, error: "missing password; set open_network=true for an open Wi-Fi network" }, 400)];
   node.status({ fill: "yellow", shape: "ring", text: `netconfig ${cmd.mqtt_host}` });
-  return [[mqtt("bkb/desk1/cmd/netconfig", cmd, false)], null, httpJson({ ok: true })];
+  return [[mqtt("bkb/desk1/cmd/netconfig", cmd, false)], null, httpJson({ ok: true, accepted: true, config_request_id: cmd.config_request_id })];
 }
 
 if (msg.req) {

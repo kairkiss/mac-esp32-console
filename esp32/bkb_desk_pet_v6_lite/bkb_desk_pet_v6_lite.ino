@@ -33,10 +33,17 @@ const char* MQTT_HOST = "192.168.1.100";
 const int MQTT_PORT = 1883;
 const char* DEVICE_ID = "desk1";
 const char* FW_NAME = "MacESP32Console";
-const char* FW_VERSION = "v7.1.0-rc1";
+const char* FW_VERSION = "v7.1.0-rc2";
 const char* CONFIG_AP_SSID = "MacESP32-Setup";
 const char* CONFIG_AP_PASS = "macesp32";
 const unsigned long CONFIG_PORTAL_TIMEOUT_MS = 10UL * 60UL * 1000UL;
+const unsigned long WIFI_CONNECT_TIMEOUT_MS = 15000UL;
+const unsigned long WIFI_RETRY_MS = 5000UL;
+const unsigned long WIFI_PORTAL_RETRY_MS = 30000UL;
+const unsigned long CONFIG_RESTART_DELAY_MS = 1200UL;
+const uint8_t PENDING_WIFI_MAX_ATTEMPTS = 2;
+const uint8_t PENDING_MQTT_MAX_ATTEMPTS = 5;
+const unsigned long PORTAL_SUCCESS_GRACE_MS = 15000UL;
 
 const uint8_t OLED_CS = 33;
 const uint8_t OLED_DC = 27;
@@ -120,44 +127,139 @@ public:
   String wifiPass = Config::WIFI_PASS;
   String mqttHost = Config::MQTT_HOST;
   int mqttPort = Config::MQTT_PORT;
+  String knownGoodSsid = Config::WIFI_SSID;
+  String knownGoodPass = Config::WIFI_PASS;
+  String knownGoodMqttHost = Config::MQTT_HOST;
+  int knownGoodMqttPort = Config::MQTT_PORT;
+  String lastCandidateSsid = "";
+  String lastApplyResult = "none";
+  String lastApplyError = "";
+  String lastSuccessfulTransition = "";
+  bool pending = false;
 
   void begin() {
     prefs.begin("bkb-net", false);
-    wifiSsid = prefs.getString("ssid", Config::WIFI_SSID);
-    wifiPass = prefs.getString("pass", Config::WIFI_PASS);
-    mqttHost = prefs.getString("mqtt", Config::MQTT_HOST);
-    mqttPort = prefs.getInt("port", Config::MQTT_PORT);
-    if (mqttHost.length() == 0) {
-      mqttHost = Config::MQTT_HOST;
-      prefs.putString("mqtt", mqttHost);
+    knownGoodSsid = prefs.getString("ssid", Config::WIFI_SSID);
+    knownGoodPass = prefs.getString("pass", Config::WIFI_PASS);
+    knownGoodMqttHost = prefs.getString("mqtt", Config::MQTT_HOST);
+    knownGoodMqttPort = prefs.getInt("port", Config::MQTT_PORT);
+    if (knownGoodMqttHost.length() == 0) {
+      knownGoodMqttHost = Config::MQTT_HOST;
+      prefs.putString("mqtt", knownGoodMqttHost);
     }
-    if (wifiSsid.length() == 0) {
-      wifiSsid = Config::WIFI_SSID;
-      prefs.putString("ssid", wifiSsid);
+    if (knownGoodSsid.length() == 0) {
+      knownGoodSsid = Config::WIFI_SSID;
+      prefs.putString("ssid", knownGoodSsid);
+    }
+    lastCandidateSsid = prefs.getString("last_cand", "");
+    lastApplyResult = prefs.getString("last_result", "none");
+    lastApplyError = prefs.getString("last_error", "");
+    lastSuccessfulTransition = prefs.getString("last_success", "");
+    pending = prefs.getBool("pending", false);
+    if (pending) {
+      wifiSsid = prefs.getString("cand_ssid", knownGoodSsid);
+      wifiPass = prefs.getString("cand_pass", knownGoodPass);
+      mqttHost = prefs.getString("cand_mqtt", knownGoodMqttHost);
+      mqttPort = prefs.getInt("cand_port", knownGoodMqttPort);
+      if (wifiSsid.length() == 0 || mqttHost.length() == 0) {
+        clearPending("invalid_pending_config");
+        loadKnownGood();
+      }
+    } else {
+      loadKnownGood();
     }
   }
 
-  void save(const String& ssid, const String& pass, const String& host, int port) {
-    if (ssid.length()) {
-      wifiSsid = ssid;
-      prefs.putString("ssid", wifiSsid);
-    }
-    if (pass.length()) {
-      wifiPass = pass;
-      prefs.putString("pass", wifiPass);
-    }
-    if (host.length()) {
-      mqttHost = host;
-      prefs.putString("mqtt", mqttHost);
-    }
-    if (port > 0 && port <= 65535) {
-      mqttPort = port;
-      prefs.putInt("port", mqttPort);
-    }
+  bool stageCandidate(const String& ssid, const String& pass, const String& host, int port) {
+    if (ssid.length() == 0 || host.length() == 0 || port <= 0 || port > 65535) return false;
+    wifiSsid = ssid;
+    wifiPass = pass;
+    mqttHost = host;
+    mqttPort = port;
+    pending = true;
+    lastCandidateSsid = ssid;
+    lastApplyResult = "pending";
+    lastApplyError = "";
+    prefs.putString("cand_ssid", wifiSsid);
+    prefs.putString("cand_pass", wifiPass);
+    prefs.putString("cand_mqtt", mqttHost);
+    prefs.putInt("cand_port", mqttPort);
+    prefs.putString("last_cand", lastCandidateSsid);
+    prefs.putString("last_result", lastApplyResult);
+    prefs.putString("last_error", "");
+    prefs.putBool("pending", true);
+    return true;
+  }
+
+  void commitCandidate(const String& transition) {
+    if (!pending) return;
+    knownGoodSsid = wifiSsid;
+    knownGoodPass = wifiPass;
+    knownGoodMqttHost = mqttHost;
+    knownGoodMqttPort = mqttPort;
+    prefs.putString("ssid", knownGoodSsid);
+    prefs.putString("pass", knownGoodPass);
+    prefs.putString("mqtt", knownGoodMqttHost);
+    prefs.putInt("port", knownGoodMqttPort);
+    lastApplyResult = "success";
+    lastApplyError = "";
+    lastSuccessfulTransition = transition;
+    prefs.putString("last_result", lastApplyResult);
+    prefs.putString("last_error", "");
+    prefs.putString("last_success", lastSuccessfulTransition);
+    clearCandidateKeys();
+  }
+
+  void rollbackCandidate(const String& error) {
+    lastCandidateSsid = wifiSsid;
+    lastApplyResult = "failed";
+    lastApplyError = error;
+    prefs.putString("last_cand", lastCandidateSsid);
+    prefs.putString("last_result", lastApplyResult);
+    prefs.putString("last_error", lastApplyError);
+    clearCandidateKeys();
+    loadKnownGood();
+  }
+
+  void recordActiveFailure(const String& error) {
+    lastApplyResult = "recovery_required";
+    lastApplyError = error;
+    prefs.putString("last_result", lastApplyResult);
+    prefs.putString("last_error", lastApplyError);
+  }
+
+  bool usingOpenNetwork() const {
+    return wifiPass.length() == 0;
   }
 
 private:
   Preferences prefs;
+
+  void loadKnownGood() {
+    wifiSsid = knownGoodSsid;
+    wifiPass = knownGoodPass;
+    mqttHost = knownGoodMqttHost;
+    mqttPort = knownGoodMqttPort;
+  }
+
+  void clearPending(const String& error) {
+    pending = false;
+    prefs.putBool("pending", false);
+    if (error.length()) {
+      lastApplyResult = "failed";
+      lastApplyError = error;
+      prefs.putString("last_result", lastApplyResult);
+      prefs.putString("last_error", lastApplyError);
+    }
+  }
+
+  void clearCandidateKeys() {
+    clearPending("");
+    prefs.remove("cand_ssid");
+    prefs.remove("cand_pass");
+    prefs.remove("cand_mqtt");
+    prefs.remove("cand_port");
+  }
 };
 
 // ========================= DisplayEngine =========================
@@ -1069,6 +1171,16 @@ public:
   String otaToken = "";
   String lastOtaResult = "none";
   String lastOtaError = "";
+  String onboardingState = "idle";
+  String wifiConnectState = "idle";
+  String mqttVerificationState = "not_started";
+  String configApplyResult = "none";
+  String lastWifiError = "";
+  String fallbackReason = "";
+  unsigned long restartAtMs = 0;
+  unsigned long successStopAtMs = 0;
+  unsigned long lastHttpRequestAtMs = 0;
+  bool restartScheduled = false;
 
   ConfigPortal() : server(80) {}
 
@@ -1087,8 +1199,8 @@ public:
   void begin(NetworkConfig& cfg, DisplayEngine& display, const String& why = "manual", unsigned long timeout = Config::CONFIG_PORTAL_TIMEOUT_MS) {
     if (active) {
       reason = why;
-      timeoutMs = timeout;
-      startedAt = millis();
+      if (timeout == 0 || timeoutMs != 0) timeoutMs = timeout;
+      if (why == "app_command") startedAt = millis();
       return;
     }
     WiFi.mode(WIFI_AP_STA);
@@ -1099,16 +1211,20 @@ public:
     timeoutMs = timeout;
     startedAt = millis();
     display.setScreen(true);
-    display.drawText("Config AP", Config::CONFIG_AP_SSID, "192.168.4.1", "10 min");
+    onboardingState = cfg.pending ? "validating_candidate" : "waiting_for_config";
+    display.drawText("SETUP AP", Config::CONFIG_AP_SSID, "192.168.4.1", timeout == 0 ? "recovery" : "10 min");
     Serial.printf("Config portal active: reason=%s ssid=%s ip=%s\n", reason.c_str(), Config::CONFIG_AP_SSID, WiFi.softAPIP().toString().c_str());
   }
 
-  void stop(DisplayEngine& display) {
+  void stop(DisplayEngine& display, bool force = false) {
     if (!active) return;
+    if (!force && (restartScheduled || onboardingState == "validating_candidate" || onboardingState == "verifying_mqtt")) return;
     WiFi.softAPdisconnect(true);
     active = false;
     reason = "";
     startedAt = 0;
+    timeoutMs = Config::CONFIG_PORTAL_TIMEOUT_MS;
+    onboardingState = "idle";
     display.drawText("Config AP", "closed", "", "");
   }
 
@@ -1121,10 +1237,96 @@ public:
     return active && startedAt ? millis() - startedAt : 0;
   }
 
+  unsigned long remainingMs() const {
+    if (!active || timeoutMs == 0) return 0;
+    unsigned long age = ageMs();
+    return age >= timeoutMs ? 0 : timeoutMs - age;
+  }
+
+  void touch() {
+    lastHttpRequestAtMs = millis();
+    if (active && timeoutMs > 0) startedAt = millis();
+  }
+
+  void scheduleNetworkApply(DisplayEngine& display, const String& source) {
+    restartScheduled = true;
+    restartAtMs = millis() + Config::CONFIG_RESTART_DELAY_MS;
+    onboardingState = "config_saved";
+    wifiConnectState = "restart_pending";
+    mqttVerificationState = "not_started";
+    configApplyResult = "accepted";
+    fallbackReason = "";
+    reason = source;
+    timeoutMs = 0;
+    startedAt = millis();
+    display.setScreen(true);
+    display.drawText("Wi-Fi saved", "Restarting", "Setup AP stays", "for recovery");
+  }
+
+  void markWiFiConnecting(const String& ssid) {
+    onboardingState = "verifying_wifi";
+    wifiConnectState = "connecting";
+    lastWifiError = "";
+    configApplyResult = "verifying";
+    Serial.printf("Network onboarding: verifying Wi-Fi %s\n", ssid.c_str());
+  }
+
+  void markWiFiConnected(const String& ip) {
+    onboardingState = "verifying_mqtt";
+    wifiConnectState = "connected";
+    mqttVerificationState = "connecting";
+    configApplyResult = "verifying";
+    Serial.printf("Network onboarding: Wi-Fi connected %s\n", ip.c_str());
+  }
+
+  void markWiFiFailure(const String& error) {
+    onboardingState = "wifi_failed";
+    wifiConnectState = "failed";
+    lastWifiError = error;
+    configApplyResult = "failed";
+  }
+
+  void markMqttFailure(const String& error) {
+    onboardingState = "mqtt_failed";
+    mqttVerificationState = "failed";
+    configApplyResult = "failed";
+    lastWifiError = error;
+  }
+
+  void markFallback(const String& why) {
+    onboardingState = "fallback_active";
+    wifiConnectState = "fallback_connecting";
+    mqttVerificationState = "not_started";
+    configApplyResult = "failed";
+    fallbackReason = why;
+    reason = "config_failed";
+    timeoutMs = 0;
+    startedAt = millis();
+  }
+
+  void markComplete(NetworkConfig& cfg) {
+    onboardingState = "completed";
+    wifiConnectState = "connected";
+    mqttVerificationState = "connected";
+    configApplyResult = "success";
+    lastWifiError = "";
+    fallbackReason = "";
+    successStopAtMs = millis() + Config::PORTAL_SUCCESS_GRACE_MS;
+    cfg.lastSuccessfulTransition = cfg.wifiSsid + " -> " + WiFi.localIP().toString();
+  }
+
   void loop(DisplayEngine& display) {
     if (serverStarted) server.handleClient();
+    if (restartScheduled && (long)(millis() - restartAtMs) >= 0) {
+      restartScheduled = false;
+      ESP.restart();
+    }
+    if (active && successStopAtMs > 0 && (long)(millis() - successStopAtMs) >= 0) {
+      successStopAtMs = 0;
+      stop(display, false);
+    }
     if (active && timeoutMs > 0 && ageMs() > timeoutMs && !otaActive) {
-      stop(display);
+      stop(display, false);
     }
   }
 
@@ -1168,30 +1370,121 @@ private:
     display.drawText(message == "token_failed" ? "TOKEN FAIL" : "OTA FAIL", message, "current fw kept", "");
   }
 
+  String htmlEscape(String value) {
+    value.replace("&", "&amp;");
+    value.replace("<", "&lt;");
+    value.replace(">", "&gt;");
+    value.replace("\"", "&quot;");
+    value.replace("'", "&#39;");
+    return value;
+  }
+
+  const char* wifiStatusName() const {
+    switch (WiFi.status()) {
+      case WL_CONNECTED: return "connected";
+      case WL_NO_SSID_AVAIL: return "ssid_not_found";
+      case WL_CONNECT_FAILED: return "authentication_failed";
+      case WL_CONNECTION_LOST: return "connection_lost";
+      case WL_DISCONNECTED: return "disconnected";
+      case WL_IDLE_STATUS: return "idle";
+      default: return "unknown";
+    }
+  }
+
+  String portalStatusJson(NetworkConfig& cfg) {
+    StaticJsonDocument<1536> doc;
+    doc["ok"] = true;
+    doc["fw_version"] = Config::FW_VERSION;
+    doc["onboarding_state"] = onboardingState;
+    doc["portal_active"] = active;
+    doc["portal_reason"] = reason;
+    doc["portal_age_ms"] = ageMs();
+    doc["portal_timeout_ms"] = timeoutMs;
+    doc["portal_remaining_ms"] = remainingMs();
+    doc["setup_ap"] = Config::CONFIG_AP_SSID;
+    doc["setup_ap_ip"] = WiFi.softAPIP().toString();
+    doc["setup_ap_clients"] = WiFi.softAPgetStationNum();
+    doc["setup_ap_http_reachable"] = true;
+    doc["current_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : cfg.wifiSsid;
+    doc["candidate_ssid"] = cfg.pending ? cfg.wifiSsid : cfg.lastCandidateSsid;
+    doc["candidate_pending"] = cfg.pending;
+    doc["wifi_connect_state"] = wifiConnectState;
+    doc["wifi_status"] = wifiStatusName();
+    doc["wifi_connected"] = WiFi.status() == WL_CONNECTED;
+    doc["wifi_ip"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "";
+    doc["last_wifi_error"] = lastWifiError.length() ? lastWifiError : cfg.lastApplyError;
+    doc["mqtt_host"] = cfg.mqttHost;
+    doc["mqtt_port"] = cfg.mqttPort;
+    doc["mqtt_verification_state"] = mqttVerificationState;
+    doc["config_apply_result"] = cfg.lastApplyResult == "pending" ? configApplyResult : cfg.lastApplyResult;
+    doc["fallback_reason"] = fallbackReason;
+    doc["last_successful_network_transition"] = cfg.lastSuccessfulTransition;
+    String out;
+    serializeJson(doc, out);
+    return out;
+  }
+
   void bindRoutes(NetworkConfig& cfg) {
     server.on("/", HTTP_GET, [&cfg, this]() {
-      String html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
-                    "<style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;margin:28px;background:#111;color:#f5f5f7}"
-                    "input,button{font:inherit;width:100%;box-sizing:border-box;margin:8px 0;padding:12px;border-radius:10px;border:0}"
-                    "button{background:#0a84ff;color:white}.card{max-width:420px;margin:auto}</style></head><body><div class='card'>"
-                    "<h2>Mac-esp32 Setup</h2><form method='post' action='/config'>"
-                    "<input name='ssid' placeholder='Wi-Fi SSID' value='" + cfg.wifiSsid + "'>"
-                    "<input name='pass' placeholder='Wi-Fi Password' type='password'>"
-                    "<input name='mqtt' placeholder='Mac MQTT IP' value='" + cfg.mqttHost + "'>"
-                    "<input name='port' placeholder='MQTT Port' value='" + String(cfg.mqttPort) + "'>"
-                    "<button>Save & Restart</button></form></div></body></html>";
+      touch();
+      String html = "<!doctype html><html lang='zh'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    "<style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;margin:0;padding:24px;background:#101114;color:#f5f5f7}"
+                    ".card{max-width:460px;margin:auto;background:#1c1d21;padding:22px;border-radius:16px}h2{margin-top:0}label{display:block;margin-top:12px;color:#c7c7cc}"
+                    "input,select,button{font:inherit;width:100%;box-sizing:border-box;margin:6px 0;padding:12px;border-radius:10px;border:1px solid #3a3a3c;background:#2c2c2e;color:#fff}"
+                    "button{background:#0a84ff;border:0;font-weight:600}.secondary{background:#3a3a3c}.row{display:flex;gap:8px}.row>*{flex:1}"
+                    "#status{white-space:pre-wrap;background:#111;padding:12px;border-radius:10px;color:#8ee39b;font-size:13px}.hint{color:#aaa;font-size:13px}</style></head>"
+                    "<body><div class='card'><h2>Mac-ESP32 换网</h2><p class='hint'>选择新 Wi-Fi。密码不会从设备读取或显示。</p>"
+                    "<label>Wi-Fi</label><select id='ssid'><option value='" + htmlEscape(cfg.wifiSsid) + "'>" + htmlEscape(cfg.wifiSsid) + "（当前/候选）</option></select>"
+                    "<div class='row'><button class='secondary' onclick='scanWifi()'>扫描附近 Wi-Fi</button><button class='secondary' onclick='refreshStatus()'>刷新状态</button></div>"
+                    "<label>Wi-Fi 密码</label><input id='pass' placeholder='输入新密码' type='password' autocomplete='new-password'>"
+                    "<label><input id='open' type='checkbox' style='width:auto'> 这是无密码网络</label>"
+                    "<label>Mac MQTT 地址</label><input id='mqtt' value='" + htmlEscape(cfg.mqttHost) + "'>"
+                    "<label>MQTT 端口</label><input id='port' value='" + String(cfg.mqttPort) + "' inputmode='numeric'>"
+                    "<button onclick='submitConfig()'>更换 Wi-Fi</button><p id='status'>正在读取设备状态...</p>"
+                    "<script>async function refreshStatus(){try{let r=await fetch('/status',{cache:'no-store'});let j=await r.json();document.getElementById('status').textContent='状态：'+j.onboarding_state+'\\nWi-Fi：'+j.wifi_connect_state+'\\nMQTT：'+j.mqtt_verification_state+'\\n结果：'+j.config_apply_result+(j.last_wifi_error?'\\n错误：'+j.last_wifi_error:'');}catch(e){document.getElementById('status').textContent='设备正在切换网络，请稍候...';}}"
+                    "async function scanWifi(){document.getElementById('status').textContent='正在扫描...';for(let i=0;i<8;i++){let r=await fetch('/scan',{cache:'no-store'});let j=await r.json();if(j.networks){let s=document.getElementById('ssid');s.innerHTML='';j.networks.forEach(n=>{let o=document.createElement('option');o.value=n.ssid;o.textContent=n.ssid+'  '+n.rssi+' dBm';s.appendChild(o)});break;}await new Promise(x=>setTimeout(x,700));}refreshStatus();}"
+                    "async function submitConfig(){let open=document.getElementById('open').checked;let body={ssid:document.getElementById('ssid').value,password:open?'':document.getElementById('pass').value,open_network:open,mqtt_host:document.getElementById('mqtt').value,mqtt_port:Number(document.getElementById('port').value)};if(!open&&!body.password){document.getElementById('status').textContent='请输入密码，或勾选无密码网络。';return;}document.getElementById('status').textContent='正在保存并验证...';let r=await fetch('/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.getElementById('status').textContent=await r.text();}"
+                    "setInterval(refreshStatus,2000);refreshStatus();</script></div></body></html>";
       server.send(200, "text/html", html);
     });
     server.on("/status", HTTP_GET, [&cfg, this]() {
-      StaticJsonDocument<256> doc;
+      touch();
+      server.sendHeader("Access-Control-Allow-Origin", "*");
+      server.send(200, "application/json", portalStatusJson(cfg));
+    });
+    server.on("/scan", HTTP_GET, [this]() {
+      touch();
+      server.sendHeader("Access-Control-Allow-Origin", "*");
+      int count = WiFi.scanComplete();
+      if (count == WIFI_SCAN_RUNNING) {
+        server.send(202, "application/json", "{\"ok\":true,\"scanning\":true}");
+        return;
+      }
+      if (count == WIFI_SCAN_FAILED) {
+        WiFi.scanNetworks(true, true);
+        server.send(202, "application/json", "{\"ok\":true,\"scanning\":true}");
+        return;
+      }
+      DynamicJsonDocument doc(2048);
       doc["ok"] = true;
-      doc["ssid"] = cfg.wifiSsid;
-      doc["mqtt_host"] = cfg.mqttHost;
-      doc["mqtt_port"] = cfg.mqttPort;
-      doc["ap_ssid"] = Config::CONFIG_AP_SSID;
-      char out[256];
-      size_t n = serializeJson(doc, out);
-      server.send(200, "application/json", String(out).substring(0, n));
+      JsonArray networks = doc.createNestedArray("networks");
+      int limit = min(count, 12);
+      for (int i = 0; i < limit; i++) {
+        if (WiFi.SSID(i).length() == 0) continue;
+        bool duplicate = false;
+        for (JsonObject existing : networks) {
+          if (String(existing["ssid"] | "") == WiFi.SSID(i)) { duplicate = true; break; }
+        }
+        if (duplicate) continue;
+        JsonObject item = networks.createNestedObject();
+        item["ssid"] = WiFi.SSID(i);
+        item["rssi"] = WiFi.RSSI(i);
+        item["secure"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+      }
+      String out;
+      serializeJson(doc, out);
+      WiFi.scanDelete();
+      server.send(200, "application/json", out);
     });
     server.on("/ota/status", HTTP_GET, [this]() {
       server.sendHeader("Access-Control-Allow-Origin", "*");
@@ -1271,15 +1564,19 @@ private:
       }
     });
     server.on("/config", HTTP_OPTIONS, [this]() {
+      touch();
       server.sendHeader("Access-Control-Allow-Origin", "*");
       server.sendHeader("Access-Control-Allow-Headers", "content-type");
       server.send(204);
     });
     server.on("/config", HTTP_POST, [&cfg, this]() {
+      touch();
       String ssid;
       String pass;
       String mqtt;
       int port = Config::MQTT_PORT;
+      bool passwordProvided = false;
+      bool openNetwork = false;
       String body = server.arg("plain");
       body.trim();
       if (body.startsWith("{")) {
@@ -1291,13 +1588,17 @@ private:
           return;
         }
         ssid = doc["ssid"] | "";
+        passwordProvided = doc.containsKey("password") || doc.containsKey("pass");
         pass = doc["password"] | doc["pass"] | "";
+        openNetwork = doc["open_network"] | false;
         mqtt = doc["mqtt_host"] | doc["mqtt"] | "";
         port = doc["mqtt_port"] | doc["port"] | Config::MQTT_PORT;
       } else {
         ssid = server.arg("ssid");
+        passwordProvided = server.hasArg("pass") || server.hasArg("password");
         pass = server.arg("pass");
         if (pass.length() == 0) pass = server.arg("password");
+        openNetwork = server.hasArg("open_network") && server.arg("open_network") != "false";
         mqtt = server.arg("mqtt");
         if (mqtt.length() == 0) mqtt = server.arg("mqtt_host");
         String portArg = server.arg("port");
@@ -1311,11 +1612,19 @@ private:
         server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing_ssid_or_mqtt_host\"}");
         return;
       }
-      cfg.save(ssid, pass, mqtt, port);
+      if (!openNetwork && (!passwordProvided || pass.length() == 0)) {
+        server.sendHeader("Access-Control-Allow-Origin", "*");
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"password_required_or_mark_open_network\"}");
+        return;
+      }
+      if (!cfg.stageCandidate(ssid, openNetwork ? String("") : pass, mqtt, port)) {
+        server.sendHeader("Access-Control-Allow-Origin", "*");
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid_network_config\"}");
+        return;
+      }
       server.sendHeader("Access-Control-Allow-Origin", "*");
-      server.send(200, "application/json", "{\"ok\":true,\"restarting\":true}");
-      delay(500);
-      ESP.restart();
+      server.send(202, "application/json", "{\"ok\":true,\"accepted\":true,\"onboarding_state\":\"config_saved\",\"restarting\":true}");
+      scheduleNetworkApply(display, "portal_config");
     });
   }
 };
@@ -1680,6 +1989,12 @@ private:
 
 unsigned long lastMqttAttemptMs = 0;
 uint8_t mqttFailCount = 0;
+enum WiFiConnectPhase { WIFI_PHASE_IDLE, WIFI_PHASE_CONNECTING, WIFI_PHASE_CONNECTED };
+WiFiConnectPhase wifiConnectPhase = WIFI_PHASE_IDLE;
+unsigned long wifiAttemptStartedMs = 0;
+unsigned long nextWifiAttemptMs = 0;
+uint8_t wifiAttemptCount = 0;
+String lastWifiAttemptError = "";
 unsigned long lastPetStateMs = 0;
 unsigned long lastTelemetryMs = 0;
 unsigned long lastLegacyOnlineMs = 0;
@@ -1741,7 +2056,7 @@ const char* networkReason() {
 }
 
 void publishPetState(bool retain) {
-  StaticJsonDocument<3072> doc;
+  StaticJsonDocument<4096> doc;
   doc["v"] = 1;
   doc["id"] = Config::DEVICE_ID;
   doc["fw"] = Config::FW_NAME;
@@ -1759,6 +2074,17 @@ void publishPetState(bool retain) {
   doc["config_portal_reason"] = configPortal.reason;
   doc["config_portal_age_ms"] = configPortal.ageMs();
   doc["config_portal_timeout_ms"] = configPortal.timeoutMs;
+  doc["config_portal_remaining_ms"] = configPortal.remainingMs();
+  doc["onboarding_state"] = configPortal.onboardingState;
+  doc["candidate_ssid"] = networkConfig.pending ? networkConfig.wifiSsid : networkConfig.lastCandidateSsid;
+  doc["candidate_pending"] = networkConfig.pending;
+  doc["wifi_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : networkConfig.wifiSsid;
+  doc["wifi_connect_state"] = configPortal.wifiConnectState;
+  doc["last_wifi_error"] = configPortal.lastWifiError.length() ? configPortal.lastWifiError : networkConfig.lastApplyError;
+  doc["mqtt_verification_state"] = configPortal.mqttVerificationState;
+  doc["config_apply_result"] = networkConfig.lastApplyResult == "pending" ? configPortal.configApplyResult : networkConfig.lastApplyResult;
+  doc["fallback_reason"] = configPortal.fallbackReason;
+  doc["last_successful_network_transition"] = networkConfig.lastSuccessfulTransition;
   doc["mac_link"] = macLink.macAvailable() ? "ok" : (macLink.longOffline() ? "offline" : "stale");
   doc["mood"] = moodName(faceEngine.mood);
   doc["current_mood"] = moodName(faceEngine.mood);
@@ -1778,7 +2104,7 @@ void publishPetState(bool retain) {
   doc["last_display_source"] = displaySourceHint;
   doc["last_command_source"] = lastCommandSource;
   doc["last_manual_action_age_ms"] = lastManualActionMs ? (millis() - lastManualActionMs) : 0;
-  char buf[3072];
+  char buf[3584];
   size_t n = serializeJson(doc, buf);
   mqttClient.publish("bkb/desk1/pet/state", (const uint8_t*)buf, n, retain);
 }
@@ -1788,7 +2114,7 @@ void publishLegacyOnline(const char* status) {
 }
 
 void publishTelemetry() {
-  StaticJsonDocument<3072> doc;
+  StaticJsonDocument<4096> doc;
   doc["v"] = 1;
   doc["id"] = Config::DEVICE_ID;
   doc["fw"] = Config::FW_NAME;
@@ -1808,6 +2134,17 @@ void publishTelemetry() {
   doc["config_portal_reason"] = configPortal.reason;
   doc["config_portal_age_ms"] = configPortal.ageMs();
   doc["config_portal_timeout_ms"] = configPortal.timeoutMs;
+  doc["config_portal_remaining_ms"] = configPortal.remainingMs();
+  doc["onboarding_state"] = configPortal.onboardingState;
+  doc["candidate_ssid"] = networkConfig.pending ? networkConfig.wifiSsid : networkConfig.lastCandidateSsid;
+  doc["candidate_pending"] = networkConfig.pending;
+  doc["wifi_ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : networkConfig.wifiSsid;
+  doc["wifi_connect_state"] = configPortal.wifiConnectState;
+  doc["last_wifi_error"] = configPortal.lastWifiError.length() ? configPortal.lastWifiError : networkConfig.lastApplyError;
+  doc["mqtt_verification_state"] = configPortal.mqttVerificationState;
+  doc["config_apply_result"] = networkConfig.lastApplyResult == "pending" ? configPortal.configApplyResult : networkConfig.lastApplyResult;
+  doc["fallback_reason"] = configPortal.fallbackReason;
+  doc["last_successful_network_transition"] = networkConfig.lastSuccessfulTransition;
   doc["mood"] = moodName(faceEngine.mood);
   doc["current_mood"] = moodName(faceEngine.mood);
   doc["scene"] = sceneEngine.sceneName();
@@ -1825,7 +2162,7 @@ void publishTelemetry() {
   doc["last_display_source"] = displaySourceHint;
   doc["last_command_source"] = lastCommandSource;
   doc["last_manual_action_age_ms"] = lastManualActionMs ? (millis() - lastManualActionMs) : 0;
-  char buf[3072];
+  char buf[3584];
   size_t n = serializeJson(doc, buf);
   mqttClient.publish("bkb/desk1/pet/telemetry", (const uint8_t*)buf, n, false);
 }
@@ -1937,14 +2274,14 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
       configPortal.begin(networkConfig, display, "app_command", timeout);
       publishPetState(true);
     } else if (action == "config_portal_stop") {
-      configPortal.stop(display);
+      configPortal.stop(display, true);
       publishPetState(true);
     } else if (action == "config_portal_on") {
       unsigned long timeout = (unsigned long)(doc["timeout_ms"] | Config::CONFIG_PORTAL_TIMEOUT_MS);
       configPortal.begin(networkConfig, display, "app_command", timeout);
       publishPetState(true);
     } else if (action == "config_portal_off") {
-      configPortal.stop(display);
+      configPortal.stop(display, true);
       publishPetState(true);
     } else if (action == "mode_hint") {
       String nextAccessory = String(doc["accessory"] | "none");
@@ -1971,10 +2308,12 @@ void mqttCallback(char* rawTopic, byte* payload, unsigned int length) {
     String pass = doc["password"] | "";
     String mqttHost = doc["mqtt_host"] | "";
     int mqttPort = doc["mqtt_port"] | Config::MQTT_PORT;
-    networkConfig.save(ssid, pass, mqttHost, mqttPort);
-    publishPetState(true);
-    delay(250);
-    ESP.restart();
+    bool openNetwork = doc["open_network"] | false;
+    if (networkConfig.stageCandidate(ssid, openNetwork ? String("") : pass, mqttHost, mqttPort)) {
+      configPortal.begin(networkConfig, display, "mqtt_config", 0);
+      configPortal.scheduleNetworkApply(display, "mqtt_config");
+      publishPetState(true);
+    }
   } else if (topic == "bkb/desk1/cmd/ota") {
     String token = doc["token"] | "";
     String action = doc["action"] | "";
@@ -1993,9 +2332,20 @@ bool connectMqtt() {
   if (!mqttClient.connect(clientId.c_str(), "bkb/desk1/state/online", 0, true, "offline")) {
     Serial.printf("MQTT connect failed state=%d\n", mqttClient.state());
     mqttFailCount++;
+    configPortal.markMqttFailure("mqtt_connect_failed_" + String(mqttClient.state()));
     display.setScreen(true);
     display.drawText("MQTT fail", networkConfig.mqttHost, String(networkConfig.mqttPort), "check Mac IP");
-    if (mqttFailCount >= 3) configPortal.begin(networkConfig, display, "mqtt_failed", Config::CONFIG_PORTAL_TIMEOUT_MS);
+    if (mqttFailCount >= 3) configPortal.begin(networkConfig, display, "mqtt_failed", networkConfig.pending ? 0 : Config::CONFIG_PORTAL_TIMEOUT_MS);
+    if (networkConfig.pending && mqttFailCount >= Config::PENDING_MQTT_MAX_ATTEMPTS) {
+      String failedHost = networkConfig.mqttHost;
+      networkConfig.rollbackCandidate("mqtt_verification_failed");
+      configPortal.markFallback("mqtt_verification_failed:" + failedHost);
+      mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
+      WiFi.disconnect(false, false);
+      wifiConnectPhase = WIFI_PHASE_IDLE;
+      wifiAttemptCount = 0;
+      nextWifiAttemptMs = millis() + 1000;
+    }
     return false;
   }
   mqttFailCount = 0;
@@ -2013,6 +2363,14 @@ bool connectMqtt() {
   mqttClient.subscribe("bkb/desk1/desired/face");
   mqttClient.subscribe("bkb/desk1/desired/display");
   configPortal.beginServer(networkConfig);
+  if (networkConfig.pending) {
+    String transition = networkConfig.wifiSsid + " -> " + WiFi.localIP().toString();
+    networkConfig.commitCandidate(transition);
+    configPortal.markComplete(networkConfig);
+  } else {
+    configPortal.mqttVerificationState = "connected";
+    if (configPortal.onboardingState == "verifying_mqtt") configPortal.onboardingState = "connected";
+  }
   expressionEngine.clear("mqtt_reconnected");
   companionModeHint = "normal";
   displaySourceHint = "face";
@@ -2025,25 +2383,81 @@ bool connectMqtt() {
   return true;
 }
 
-void ensureWiFi() {
-  if (WiFi.status() == WL_CONNECTED) return;
+String wifiFailureReason() {
+  switch (WiFi.status()) {
+    case WL_NO_SSID_AVAIL: return "ssid_not_found";
+    case WL_CONNECT_FAILED: return "authentication_failed";
+    case WL_CONNECTION_LOST: return "connection_lost";
+    default: return "connect_timeout";
+  }
+}
+
+void startWiFiAttempt(unsigned long now) {
   clearExpressionForReconnect("wifi_disconnected", false);
   WiFi.mode(configPortal.active ? WIFI_AP_STA : WIFI_STA);
-  WiFi.begin(networkConfig.wifiSsid.c_str(), networkConfig.wifiPass.c_str());
-  Serial.printf("WiFi connecting to %s\n", networkConfig.wifiSsid.c_str());
-  display.drawText("WiFi", "Connecting", networkConfig.wifiSsid, "");
-  unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 12000) {
-    delay(250);
-  }
+  WiFi.disconnect(false, false);
+  if (networkConfig.usingOpenNetwork()) WiFi.begin(networkConfig.wifiSsid.c_str());
+  else WiFi.begin(networkConfig.wifiSsid.c_str(), networkConfig.wifiPass.c_str());
+  wifiConnectPhase = WIFI_PHASE_CONNECTING;
+  wifiAttemptStartedMs = now;
+  wifiAttemptCount++;
+  configPortal.markWiFiConnecting(networkConfig.wifiSsid);
+  Serial.printf("WiFi async attempt %u to %s\n", wifiAttemptCount, networkConfig.wifiSsid.c_str());
+  display.setScreen(true);
+  display.drawText("Wi-Fi", "Connecting", networkConfig.wifiSsid, configPortal.active ? "AP stays online" : "");
+}
+
+void updateWiFi(unsigned long now) {
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("WiFi OK ip=%s rssi=%d\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
-    display.drawText("WiFi OK", WiFi.localIP().toString(), "MQTT next", "");
-  } else {
-    Serial.println("WiFi failed; local fallback");
-    display.drawText("Wi-Fi fail", networkConfig.wifiSsid, "Setup AP", Config::CONFIG_AP_SSID);
-    configPortal.begin(networkConfig, display, "wifi_failed", Config::CONFIG_PORTAL_TIMEOUT_MS);
+    if (wifiConnectPhase != WIFI_PHASE_CONNECTED) {
+      wifiConnectPhase = WIFI_PHASE_CONNECTED;
+      wifiAttemptCount = 0;
+      lastWifiAttemptError = "";
+      configPortal.markWiFiConnected(WiFi.localIP().toString());
+      mqttFailCount = 0;
+      mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
+      Serial.printf("WiFi OK ip=%s rssi=%d\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+      display.drawText("Wi-Fi OK", WiFi.localIP().toString(), "Checking MQTT", "");
+    }
+    return;
   }
+
+  clearExpressionForReconnect("wifi_disconnected", false);
+  if (wifiConnectPhase == WIFI_PHASE_CONNECTED) {
+    wifiConnectPhase = WIFI_PHASE_IDLE;
+    nextWifiAttemptMs = now + 1000;
+  }
+
+  if (wifiConnectPhase == WIFI_PHASE_CONNECTING) {
+    wl_status_t status = WiFi.status();
+    bool terminalFailure = status == WL_NO_SSID_AVAIL || status == WL_CONNECT_FAILED;
+    if (!terminalFailure && now - wifiAttemptStartedMs < Config::WIFI_CONNECT_TIMEOUT_MS) return;
+
+    lastWifiAttemptError = wifiFailureReason();
+    configPortal.markWiFiFailure(lastWifiAttemptError);
+    Serial.printf("WiFi attempt failed: %s\n", lastWifiAttemptError.c_str());
+    WiFi.disconnect(false, false);
+    wifiConnectPhase = WIFI_PHASE_IDLE;
+    configPortal.begin(networkConfig, display, networkConfig.pending ? "candidate_failed" : "wifi_failed", 0);
+    display.drawText("Wi-Fi fail", lastWifiAttemptError, "Setup AP", Config::CONFIG_AP_SSID);
+
+    if (networkConfig.pending && wifiAttemptCount >= Config::PENDING_WIFI_MAX_ATTEMPTS) {
+      String failedSsid = networkConfig.wifiSsid;
+      networkConfig.rollbackCandidate(lastWifiAttemptError);
+      configPortal.markFallback(lastWifiAttemptError + ":" + failedSsid);
+      mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
+      wifiAttemptCount = 0;
+      nextWifiAttemptMs = now + 1000;
+      display.drawText("Config failed", lastWifiAttemptError, "AP kept", "try again");
+      return;
+    }
+
+    if (!networkConfig.pending) networkConfig.recordActiveFailure(lastWifiAttemptError);
+    nextWifiAttemptMs = now + (configPortal.active ? Config::WIFI_PORTAL_RETRY_MS : Config::WIFI_RETRY_MS);
+    return;
+  }
+
+  if ((long)(now - nextWifiAttemptMs) >= 0) startWiFiAttempt(now);
 }
 
 // ========================= Arduino lifecycle =========================
@@ -2058,10 +2472,13 @@ void setup() {
   runtimeConfig.begin();
   display.begin();
   fanController.begin();
-  ensureWiFi();
   mqttClient.setServer(networkConfig.mqttHost.c_str(), networkConfig.mqttPort);
   mqttClient.setCallback(mqttCallback);
   mqttClient.setBufferSize(4096);
+  if (networkConfig.pending) {
+    configPortal.begin(networkConfig, display, "pending_config", 0);
+  }
+  nextWifiAttemptMs = millis();
 }
 
 void loop() {
@@ -2071,7 +2488,7 @@ void loop() {
     return;
   }
 
-  if (WiFi.status() != WL_CONNECTED) ensureWiFi();
+  updateWiFi(now);
   if (WiFi.status() == WL_CONNECTED && !mqttClient.connected() && now - lastMqttAttemptMs > 2500) {
     lastMqttAttemptMs = now;
     connectMqtt();

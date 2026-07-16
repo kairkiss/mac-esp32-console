@@ -217,8 +217,20 @@ struct DeviceStatusSnapshot {
     var configPortalReason: String { petState["config_portal_reason"] ?? "--" }
     var configPortalAgeMs: String { petState["config_portal_age_ms"] ?? "0" }
     var configPortalTimeoutMs: String { petState["config_portal_timeout_ms"] ?? "0" }
+    var configPortalRemainingMs: String { petState["config_portal_remaining_ms"] ?? "0" }
     var configPortalAgeLabel: String { Self.formatMs(configPortalAgeMs) }
     var configPortalTimeoutLabel: String { Self.formatMs(configPortalTimeoutMs) }
+    var configPortalRemainingLabel: String { Self.formatMs(configPortalRemainingMs) }
+    var onboardingState: String { petState["onboarding_state"] ?? "--" }
+    var candidateSSID: String { petState["candidate_ssid"] ?? "--" }
+    var candidatePending: String { petState["candidate_pending"] ?? "--" }
+    var wifiSSID: String { petState["wifi_ssid"] ?? "--" }
+    var wifiConnectState: String { petState["wifi_connect_state"] ?? "--" }
+    var lastWiFiError: String { petState["last_wifi_error"] ?? "--" }
+    var mqttVerificationState: String { petState["mqtt_verification_state"] ?? "--" }
+    var configApplyResult: String { petState["config_apply_result"] ?? "--" }
+    var fallbackReason: String { petState["fallback_reason"] ?? "--" }
+    var lastSuccessfulNetworkTransition: String { petState["last_successful_network_transition"] ?? "--" }
     var screenOffReason: String { petState["screen_off_reason"] ?? "--" }
     var lastMacStateAgeMs: String { petState["last_mac_state_age_ms"] ?? "--" }
     var tempSeen: String { petState["temp_c_seen"] ?? "--" }
@@ -446,11 +458,25 @@ struct NetworkConfigCommand: Encodable {
     let password: String
     let mqttHost: String
     let mqttPort: Int
+    let openNetwork: Bool
+    let requestID: String
+
+    init(v: Int = 1, ssid: String, password: String, mqttHost: String, mqttPort: Int, openNetwork: Bool = false, requestID: String = UUID().uuidString) {
+        self.v = v
+        self.ssid = ssid
+        self.password = password
+        self.mqttHost = mqttHost
+        self.mqttPort = mqttPort
+        self.openNetwork = openNetwork
+        self.requestID = requestID
+    }
 
     enum CodingKeys: String, CodingKey {
         case v, ssid, password
         case mqttHost = "mqtt_host"
         case mqttPort = "mqtt_port"
+        case openNetwork = "open_network"
+        case requestID = "config_request_id"
     }
 }
 

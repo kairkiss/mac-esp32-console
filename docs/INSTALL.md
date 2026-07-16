@@ -28,6 +28,10 @@ The app is only one part of the system. The local runtime also needs:
 
 Use `tools/doctor.sh` after setup to check the local environment.
 
+## Network Migration
+
+When the router, SSID or Mac LAN address changes, use **更换 Wi-Fi / 恢复连接** in the App. The App detects the target-network Mac address and verifies the device after migration. The recovery AP is `MacESP32-Setup`; detailed behavior is in [NETWORK_ONBOARDING.md](NETWORK_ONBOARDING.md).
+
 ## Secrets
 
 Wi-Fi password, Telegram token, DeepSeek key and OTA token are runtime secrets. The app stores them in macOS Keychain. They are not included in release packages or diagnostic exports.

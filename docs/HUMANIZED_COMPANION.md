@@ -37,7 +37,7 @@ Every decision carries a reason. The Home page and diagnostics export use this r
 
 ## Expression Behavior
 
-In `v7.1.0-rc1`, the app computes and sends expression behavior from Mac context and orchestrator decisions. RC1 keeps face-layer isolation, reconnect cleanup and structured health visibility for coding, music, night, network, OTA, thermal, calendar and idle-calm expression behavior:
+In `v7.1.0-rc2`, the app computes and sends expression behavior from Mac context and orchestrator decisions. RC2 keeps face-layer isolation, reconnect cleanup and structured health visibility while adding recoverable network onboarding:
 
 - mood
 - energy

@@ -25,7 +25,11 @@ struct DiagnosticExportService {
         appVersion: String,
         dailyHealthSummary: [String: Any],
         expressionDailyHealthSummary: [String: Any],
-        expressionHealthEvents: [ExpressionHealthEvent]
+        expressionHealthEvents: [ExpressionHealthEvent],
+        onboardingPhase: NetworkOnboardingPhase,
+        onboardingMessage: String,
+        portalStatus: SetupPortalStatus?,
+        networkTransitionEvents: [NetworkTransitionEvent]
     ) throws -> URL {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let folder = FileManager.default.homeDirectoryForCurrentUser
@@ -50,6 +54,26 @@ struct DiagnosticExportService {
         try writeJSON(dailyHealthSummary, to: folder.appendingPathComponent("daily_health_summary.json"))
         try writeJSON(expressionDailyHealthSummary, to: folder.appendingPathComponent("expression_daily_health.json"))
         try writeJSON(["events": expressionHealthEvents.map(\.dictionary)], to: folder.appendingPathComponent("expression_events.json"))
+        try writeJSON([
+            "phase": onboardingPhase.rawValue,
+            "message": AppLogEntry.redact(onboardingMessage),
+            "portal": portalStatus?.dictionary ?? [:],
+            "device": [
+                "online": deviceStatus.online,
+                "wifi_ssid": deviceStatus.wifiSSID,
+                "wifi_connect_state": deviceStatus.wifiConnectState,
+                "network_reason": deviceStatus.networkReason,
+                "mqtt_host": deviceStatus.mqttHost,
+                "mqtt_verification_state": deviceStatus.mqttVerificationState,
+                "candidate_ssid": deviceStatus.candidateSSID,
+                "candidate_pending": deviceStatus.candidatePending,
+                "config_apply_result": deviceStatus.configApplyResult,
+                "fallback_reason": deviceStatus.fallbackReason,
+                "last_wifi_error": deviceStatus.lastWiFiError,
+                "last_successful_network_transition": deviceStatus.lastSuccessfulNetworkTransition
+            ]
+        ], to: folder.appendingPathComponent("network_onboarding.json"))
+        try writeJSON(["events": networkTransitionEvents.map(\.dictionary)], to: folder.appendingPathComponent("network_transition_events.json"))
         try writeLogFiles(appLogs, to: folder)
         try telegramLogs
             .map { AppLogEntry.redact("[\($0.date)] \($0.text)") }
@@ -80,6 +104,15 @@ struct DiagnosticExportService {
         Latest expression cleared: \(expressionDailyHealthSummary["last_clear_reason"] ?? "none")
         Music behavior: \(musicBehaviorExplanation(macContext: macContext))
         Reconnect cleanup count: \(expressionDailyHealthSummary["reconnect_cleanup_count"] ?? 0)
+        Network onboarding: \(onboardingPhase.title) - \(AppLogEntry.redact(onboardingMessage))
+        Portal reachable: \(portalStatus?.setupAPHTTPReachable == true)
+        Candidate SSID: \(deviceStatus.candidateSSID)
+        Wi-Fi verification: \(deviceStatus.wifiConnectState)
+        MQTT verification: \(deviceStatus.mqttVerificationState)
+        Network apply result: \(deviceStatus.configApplyResult)
+        Network fallback reason: \(deviceStatus.fallbackReason)
+        Last Wi-Fi error: \(deviceStatus.lastWiFiError)
+        Last successful network transition: \(deviceStatus.lastSuccessfulNetworkTransition)
         Latest permission warning: \(ecosystemHealth.latestWarning.isEmpty ? "none" : ecosystemHealth.latestWarning)
         Recent error: \(companionState.lastError.isEmpty ? "none" : companionState.lastError)
         Latest timeline error: \(companionTimeline.first(where: { $0.severity == .error })?.detail ?? "none")

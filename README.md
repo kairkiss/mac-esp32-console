@@ -23,7 +23,7 @@ It turns the Mac into a live state publisher and the ESP32 into a small physical
 
 中文简介：这是一个本地优先的 Mac 桌面状态屏 / ESP32 桌宠项目。Mac 负责采集状态和处理高级逻辑，Node-RED 负责状态编排与 HTTP API，MQTT 负责通信，ESP32 负责本地表情引擎、OLED 渲染、设备状态与 failsafe。
 
-Current version: `v7.1.0-rc1`
+Current version: `v7.1.0-rc2`
 
 ---
 
@@ -83,27 +83,23 @@ Recommended v7 tool entrypoints:
 ./tools/doctor.sh
 ./tools/deploy_runtime.sh
 ./tools/rollback_runtime.sh
-./tools/package_release.sh 7.1.0-rc1
+./tools/package_release.sh 7.1.0-rc2
 ```
 
-### v7.1.0-rc1 Native Expression Engine Release Candidate
+### v7.1.0-rc2 Seamless Network Onboarding
 
-`v7.1.0-rc1` is the release candidate for the Native Expression Engine. It focuses on stability, diagnostics, documentation and final daily-use validation before `v7.1.0` stable. It is built on top of `v7.0.0` stable and is not the final v7.1 stable release.
+`v7.1.0-rc2` focuses on seamless Wi-Fi migration, Setup AP reliability and connection recovery before `v7.1.0` stable. It is built on top of `v7.0.0` stable and the v7.1 Native Expression Engine line; it is not the final v7.1 stable release.
 
-- ESP32-native ExpressionState parsing with mood / energy / attention / stress / accessory / motion / TTL / source.
-- Expression rendering isolation: active native expressions own the face layer, so eyes and mouth no longer overlap the legacy FaceEngine drawing.
-- Apple Music / Spotify only trigger Music expression when real playback is detected; paused/open-only states are explained in Timeline and the Automation page.
-- More distinct coding, music, night, network, thermal, OTA and idle-calm personalities.
-- Gentler motion: coding breathes and blinks like a cursor, music bounces lightly, night slow-blinks, and network alerts use stable corner cues instead of noisy flashing.
-- Expression Daily Health now uses structured expression events for applied / skipped / suppressed / cleared behavior from the last hour.
-- Diagnostics export includes structured expression health and expression event snapshots for daily-use triage.
-- First-stage native presets: coding, music, night, network error, thermal alert and OTA.
-- MQTT/Wi-Fi reconnect cleanup clears stale expression hints before the App sends the next mode hint.
-- Duplicate expression hints are ignored for a short window to reduce retained-command/replay artifacts.
-- Automatic coding, music, night, network, thermal and OTA decisions now send clearer native expression intent.
-- Timeline and device diagnostics explain applied, skipped and suppressed expression behavior.
-- App-side Expression Engine test controls.
-- Existing bitmap Chinese display, OTA, Telegram, Shortcuts, MQTT and Node-RED paths remain compatible.
+- Unified “更换 Wi-Fi / 恢复连接” flow in first run and Device pages.
+- ESP32 Wi-Fi retries are non-blocking, so `192.168.4.1`, `/status`, `/scan` and `/config` remain responsive.
+- New Wi-Fi and MQTT settings are staged as a candidate and committed only after Wi-Fi plus MQTT verification.
+- Wrong credentials keep or reopen `MacESP32-Setup` and fall back to the last known-good configuration.
+- The App detects the Mac address on the target Wi-Fi instead of reusing an old-network MQTT host.
+- Setup Portal can scan nearby networks and reports onboarding progress without returning saved passwords.
+- Diagnostics export includes onboarding status and network transition events.
+- Native Expression Engine, reconnect cleanup, bitmap Chinese, OTA, Telegram, Shortcuts and compatibility endpoints remain intact.
+
+See [Network Onboarding](docs/NETWORK_ONBOARDING.md) for the normal migration and recovery flow.
 
 For the stable daily version, use `v7.0.0`.
 
@@ -341,7 +337,7 @@ This project is designed to run mainly on your own Mac and local network. Keep l
 A release may include source tag, release notes and a packaged macOS app zip if locally buildable.
 
 ```sh
-./tools/package_release.sh 7.1.0-rc1
+./tools/package_release.sh 7.1.0-rc2
 ```
 
 ---

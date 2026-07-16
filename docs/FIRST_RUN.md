@@ -24,9 +24,9 @@ Check:
 - MQTT host
 - `network_reason`
 
-`MQTT_HOST` must be the Mac LAN IP, not `127.0.0.1`.
+Use **更换 Wi-Fi / 恢复连接**. The App detects a usable Mac LAN IPv4, chooses online or Setup AP delivery, submits the candidate and verifies ESP32 online, MQTT and MacLink.
 
-If the device is offline, open Setup AP, connect the Mac to `MacESP32-Setup`, write Wi-Fi and Mac IP, then close Setup AP.
+If the device is offline, click **连接设备热点** or choose `MacESP32-Setup` from the macOS Wi-Fi menu. The same first-run panel can scan nearby Wi-Fi and complete the write; there is no need to move to another page. See [NETWORK_ONBOARDING.md](NETWORK_ONBOARDING.md).
 
 ## 3. Mac Permissions
 

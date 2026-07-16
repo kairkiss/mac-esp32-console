@@ -17,7 +17,9 @@ Use OTA only on a trusted local network. If upload fails, the ESP32 should keep 
 
 ## Setup AP
 
-The setup hotspot should not stay open during normal Wi-Fi/MQTT operation. It opens when Wi-Fi fails, MQTT repeatedly fails, or the user explicitly opens it from the app. The default timeout is 10 minutes.
+The setup hotspot should not stay open during normal Wi-Fi/MQTT operation. It opens when Wi-Fi fails, MQTT repeatedly fails, or the user explicitly opens it from the app. Manual sessions default to 10 minutes. Recovery sessions intentionally remain open until configuration succeeds so a wrong password cannot remove the recovery path.
+
+The current Setup AP password is a fixed, documented local-recovery password. Treat it as convenience protection, not strong device authentication. Use only on a trusted local network and close the portal after successful migration. The portal never returns saved Wi-Fi passwords, OTA tokens or API keys.
 
 AP+STA mode can reduce Wi-Fi stability on some routers. Close the setup portal after configuration and avoid leaving it open as a permanent management surface.
 
